@@ -1,15 +1,19 @@
 <div align="center">
 <a name="readme-top"></a>
 
+**English** &middot; [العربية](README.ar.md)
+
+<br/>
+
 <img src="apps/desktop/assets/icon.png" width="88" height="88" alt="Questa App Icon">
 
 <br/>
 
-# Questa — كويستا
+# Questa
 
-### Turn your Steam library into a living completion schedule — حوّل مكتبة Steam إلى جدول تختيم حي ومرتّب
+### Turn your Steam library into a living completion schedule.
 
-A luxury **Warm Obsidian & Desert Gold** Windows desktop command center for Steam completionists. Curate a focused completion queue separate from your full library, compute real completion dates from **HowLongToBeat** (`Main` / `Main+` / `100%`) and your daily play budget, mirror & customize your **Steam Profile 1:1**, and export **2× HiDPI Completion Certificates** in Arabic RTL or English LTR.
+A **Warm Obsidian & Desert Gold** Windows desktop command center for Steam completionists. Curate a focused completion queue separate from your full library, compute real finish dates from **HowLongToBeat** (`Main` / `Main+` / `100%`) and your daily play budget, mirror & customize your **Steam Profile 1:1**, and export **2× HiDPI Completion Certificates** in English LTR or Arabic RTL.
 
 <br/>
 
@@ -21,16 +25,16 @@ A luxury **Warm Obsidian & Desert Gold** Windows desktop command center for Stea
 [![Windows 10/11 x64][badge-windows]][releases-latest] &nbsp;
 [![Electron 45 + React + TS][badge-stack]][electron] &nbsp;
 [![9/9 Electron Fuses][badge-fuses]](#security--privacy) &nbsp;
-[![Bilingual AR RTL / EN LTR][badge-bilingual]](#core-highlights)
+[![Bilingual AR RTL / EN LTR][badge-bilingual]](README.ar.md)
 
 <br/>
 
-[Screenshots](#visual-showcase) &middot; [Core Highlights](#core-highlights) &middot; [Security & Privacy](#security--privacy) &middot; [Install & Verify](#installation--sha-256-verification) &middot; [Tech Stack](#tech-stack--local-development) &middot; [License](#license)
+[Visual Showcase](#visual-showcase) &middot; [Core Highlights](#core-highlights) &middot; [Security & Privacy](#security--privacy) &middot; [Install & Verify](#installation--sha-256-verification) &middot; [Tech Stack](#tech-stack--local-development) &middot; [License](#license)
 
 </div>
 
 > [!NOTE]
-> **Questa (`كويستا`)** works **100% locally out of the box** on Windows using an embedded SQLite database (`sql.js`) and Windows DPAPI secret encryption — zero telemetry, zero mandatory cloud accounts. Because it is a free open-source desktop app distributed without a commercial Authenticode certificate, Windows SmartScreen may show a one-time prompt on first run; verify `Questa-Setup.exe` against `SHA256SUMS.txt` or build from source in minutes.
+> **Questa** works **100% locally out of the box** on Windows using an embedded SQLite database (`sql.js`) and Windows DPAPI secret encryption — zero telemetry, zero mandatory cloud accounts. Because it is a free open-source desktop app distributed without a commercial Authenticode certificate, Windows SmartScreen may show a one-time prompt on first run; verify `Questa-Setup.exe` against `SHA256SUMS.txt` or build from source in minutes.
 
 ---
 
@@ -41,24 +45,24 @@ A luxury **Warm Obsidian & Desert Gold** Windows desktop command center for Stea
     <td width="50%" align="center">
       <img src="docs/screenshots/hero-schedule.png" alt="Now Playing Hero & Curated Completion Schedule" />
       <br/>
-      <sub><b>Now Playing Hero &amp; Curated Schedule</b> — لوحة القيادة وجدول التختيم المنظّم</sub>
+      <sub><b>Now Playing Hero &amp; Curated Schedule</b> — Active Main + Side slots with drag-and-drop queue</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/library-hltb.png" alt="All Games Library with HLTB Time-to-Beat & Remaining Hours" />
       <br/>
-      <sub><b>Full Library &amp; HLTB Remaining Hours</b> — مكتبة الألعاب وأوقات التختيم المتبقية</sub>
+      <sub><b>Full Library &amp; HLTB Remaining Hours</b> — Browse every game with real remaining hours</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/screenshots/steam-profile-mirror.png" alt="1:1 Transparent Steam Profile Mirror & A-to-Z Customizer" />
       <br/>
-      <sub><b>1:1 Transparent Steam Profile Mirror</b> — مرآة بروفايل Steam واستوديو التخصيص</sub>
+      <sub><b>1:1 Transparent Steam Profile Mirror</b> — Authentic Steam layout &amp; A-to-Z Profile Customizer</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/certificate-studio.png" alt="Completion Certificate Studio (5 Templates, 2x HiDPI PNG)" />
       <br/>
-      <sub><b>Completion Certificate Studio</b> — استوديو شهادة التختيم (5 قوالب ودقة 2×)</sub>
+      <sub><b>Completion Certificate Studio</b> — 5 collector templates, 3 aspect ratios, 2× HiDPI PNG export</sub>
     </td>
   </tr>
 </table>
@@ -69,18 +73,18 @@ A luxury **Warm Obsidian & Desert Gold** Windows desktop command center for Stea
 
 ## Core Highlights
 
-| Area | English | العربية |
-| :--- | :--- | :--- |
-| **Curated Schedule vs. Full Library** | Keep a clean, drag-and-drop **Completion Schedule** (Main + Side slot) completely separate from your full Steam **Library**, with hidden-game & demo/tool filtering. | فصل كامل بين **جدول التختيم المركّز** (خانة أساسية + جانبية بالسحب والإفلات) وبين **المكتبة الكاملة** مع استبعاد الألعاب المخفية والديمو والأدوات. |
-| **HLTB Time-to-Beat & Dynamic ETAs** | Automatically fetches **HowLongToBeat** (`Main`, `Main+`, `100%`), subtracts your real Steam playtime, and calculates exact finish dates from your weekday/weekend budget (with `.ics` calendar export). | جلب تلقائي لأوقات **HowLongToBeat** (`القصة` / `إضافات` / `100%`) وطرح ساعات لعبك الفعلية لحساب تواريخ إنهاء دقيقة حسب ميزانيتك اليومية مع تصدير `.ics`. |
-| **1:1 Steam Profile Mirror & Studio** | Renders your authentic Steam profile layout (transparent glass, full-bleed static/video background, artworks, reviews, recent activity, friends) plus an **A-to-Z Profile Customizer**. | عرض **بروفايل Steam طبق الأصل** (الشفافية، الخلفية الكاملة، المعارض، النشاط الأخير) مع **استوديو تخصيص شامل من الألف إلى الياء**. |
-| **Completion Certificate Studio** | 5 collector-grade templates (*Obsidian Gold, Cinematic Full-Bleed, Minimalist Editorial, Platinum Trophy, Retro/Arcade Glass*), 3 aspect ratios (`16:9`, `1:1`, `9:16`), live controls, and crisp **2× HiDPI PNG** download & clipboard copy. | **5 قوالب احترافية** و**3 مقاسات** (`16:9`، `1:1`، `9:16`) بتحكم حي كامل وتصدير ونسخ مباشر بصيغة **PNG بدقة 2×** بالعربية والإنجليزية. |
-| **Discovery Hub** | Break choice paralysis with the **Mood Wheel**, **Head-to-Head Tournament**, **Swipe Triage**, **Dust Collector** radar, and **Quick Wins** (games close to finishing). | تخلّص من حيرة الاختيار عبر **عجلة المزاج**، **البطولة الثنائية**، **الفرز السريع**، **رادار الألعاب المنسية**، وقائمة **قريب تخلصها**. |
-| **Anti-Burnout & Franchise Chain Lock** | Automatically alternates long RPGs with short palette-cleanser games and locks multi-part series in strict chronological order. | توزيع ذكي لمنع الملل بين الألعاب الطويلة والقصيرة، مع **قفل ترتيب السلاسل** لإنهاء الأجزاء بالترتيب الصحيح. |
-| **1-Click Steam Launch & Session Notes** | Launch straight via `steam://run/<appId>`, track play sessions automatically, and jot down **"Where Did I Leave Off?"** notes before closing. | تشغيل مباشر للألعاب بضغطة زر مع **تتبع تلقائي للجلسات** ومذكرة سريعة **"وين وقفت؟"** لتكملة سلسة في الجلسة القادمة. |
-| **52-Week Heatmap & Hall of Fame** | Visualize your yearly consistency on a **52-Week Activity Heatmap**, celebrate finished games in the **Hall of Fame**, and generate Year-in-Review cards. | **خريطة نشاط 52 أسبوعاً**، و**قاعة مشاهير** فخمة لتوثيق تختيماتك وتقييماتك ومذكراتك. |
-| **Integrations & Ergonomics** | **Backloggd** import, **Discord Rich Presence**, **Gamepad** navigation, **Arabic-safe keyboard shortcuts** (`Ctrl+K` Command Palette), Zen Focus Mode, and 5 curated themes. | استيراد من **Backloggd**، ربط **Discord RPC**، تحكم بـ **يد اللعب**، اختصارات متوافقة مع الكيبورد العربي، وضع التركيز **Zen**، و5 ثيمات فخمة. |
-| **Optional 2-Way Cloud Sync & Web Companion** | Stay 100% local or optionally connect **Firebase** for two-way sync and a lightweight **Web Companion** (`apps/web`) with public shareable profiles. | يعمل **محلياً 100%** مع خيار الربط السحابي ثنائي الاتجاه عبر **Firebase** وواجهة ويب مرافقة لمشاركة بروفايلك. |
+| Feature | What It Does |
+| :--- | :--- |
+| **Curated Schedule vs. Full Library** | Keep a clean, drag-and-drop **Completion Schedule** (Main + Side slot) completely separate from your full Steam **Library**, with hidden-game and demo/tool filtering. |
+| **HLTB Time-to-Beat & Dynamic ETAs** | Automatically fetches **HowLongToBeat** (`Main`, `Main+`, `100%`), subtracts your real Steam playtime, and calculates exact finish dates from your weekday/weekend budget (with `.ics` calendar export). |
+| **1:1 Steam Profile Mirror & Studio** | Renders your authentic Steam profile layout (transparent glass, full-bleed static/video background, artworks, reviews, recent activity, friends) plus an **A-to-Z Profile Customizer**. |
+| **Completion Certificate Studio** | 5 collector-grade templates (*Obsidian Gold, Cinematic Full-Bleed, Minimalist Editorial, Platinum Trophy, Retro/Arcade Glass*), 3 aspect ratios (`16:9`, `1:1`, `9:16`), live controls, and crisp **2× HiDPI PNG** download & clipboard copy. |
+| **Discovery Hub** | Break choice paralysis with the **Mood Wheel**, **Head-to-Head Tournament**, **Swipe Triage**, **Dust Collector** radar, and **Quick Wins** (games close to finishing). |
+| **Anti-Burnout & Franchise Chain Lock** | Automatically alternates long RPGs with short palette-cleanser games and locks multi-part series in strict chronological order. |
+| **1-Click Steam Launch & Session Notes** | Launch straight via `steam://run/<appId>`, track play sessions automatically, and jot down **"Where Did I Leave Off?"** notes before closing. |
+| **52-Week Heatmap & Hall of Fame** | Visualize your yearly consistency on a **52-Week Activity Heatmap**, celebrate finished games in the **Hall of Fame**, and generate Year-in-Review cards. |
+| **Integrations & Ergonomics** | **Backloggd** import, **Discord Rich Presence**, **Gamepad** navigation, **Arabic-safe keyboard shortcuts** (`Ctrl+K` Command Palette), Zen Focus Mode, and 5 curated themes. |
+| **Optional 2-Way Cloud Sync & Web Companion** | Stay 100% local or optionally connect **Firebase** for two-way sync and a lightweight **Web Companion** (`apps/web`) with public shareable profiles. |
 
 <p align="right"><a href="#readme-top">&#9650; back to top</a></p>
 
@@ -90,7 +94,7 @@ A luxury **Warm Obsidian & Desert Gold** Windows desktop command center for Stea
 
 Questa is built with defense-in-depth desktop hardening verified before every release:
 
-- **9/9 Electron Security Fuses:** Verified statically on every packaged `Questa.exe`:
+- **9/9 Electron Security Fuses** verified statically on every packaged `Questa.exe`:
 
 | Electron v1 Fuse | State | Protection |
 | :--- | :---: | :--- |
@@ -181,7 +185,7 @@ npm run dist:win
 <div align="center">
 <img src="apps/desktop/assets/icon.png" width="44" height="44" alt="Questa Emblem">
 <br/><br/>
-<sub>Built with care for Steam completionists — صُنع بشغف لعشّاق التختيم. <a href="#readme-top">&#9650; back to top</a></sub>
+<sub>Built with care for Steam completionists. <a href="#readme-top">&#9650; back to top</a></sub>
 </div>
 
 <!-- reference links -->
