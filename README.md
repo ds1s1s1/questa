@@ -168,7 +168,7 @@ npm run build
 # Package unpacked desktop build (apps/desktop/release/win-unpacked/Questa.exe)
 npm run pack:desktop
 
-# Build Windows NSIS installer (apps/desktop/release/Questa-Setup.exe)
+# Build custom Tauri v2 SFX Windows installer (apps/desktop/release/Questa-Setup.exe)
 npm run dist:win
 ```
 

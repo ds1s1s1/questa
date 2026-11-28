@@ -12,8 +12,7 @@
     "build": "npm run build:electron && npm run build:renderer",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
     "test": "vitest run",
-    "pack": "npm run build && electron-builder --win dir",
-    "dist:win": "npm run build && electron-builder --win nsis dir"
+    "pack": "npm run build && electron-builder --win dir"
   },
   "dependencies": {
     "@khatma/shared": "*",
@@ -75,12 +74,6 @@
     "win": {
       "target": [
         {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
           "target": "dir",
           "arch": [
             "x64"
@@ -89,18 +82,6 @@
       ],
       "icon": "assets/icon.ico",
       "signExecutable": false
-    },
-    "nsis": {
-      "artifactName": "Questa-Setup.exe",
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Questa",
-      "installerIcon": "assets/icon.ico",
-      "uninstallerIcon": "assets/icon.ico",
-      "installerHeaderIcon": "assets/icon.ico"
     }
   }
 }

@@ -192,7 +192,7 @@ npm run build
 # بناء نسخة سطح المكتب غير المضغوطة (apps/desktop/release/win-unpacked/Questa.exe)
 npm run pack:desktop
 
-# بناء مثبّت ويندوز الرسمي (apps/desktop/release/Questa-Setup.exe)
+# بناء مثبّت ويندوز المخصص Tauri v2 SFX (apps/desktop/release/Questa-Setup.exe)
 npm run dist:win
 ```
 
