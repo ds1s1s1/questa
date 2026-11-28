@@ -559,7 +559,7 @@ export const App: React.FC = () => {
     <div className="khatma-ambient-bg flex min-h-screen flex-col bg-[#0a0b0f] text-slate-100">
       {/* Custom Frameless Titlebar (supports Electron titleBarOverlay controls on top-left in RTL / top-right in LTR) */}
       <header
-        className={`app-drag sticky top-0 z-40 flex h-10 items-center justify-between border-b border-white/[0.06] bg-[#0a0b0f]/95 px-3 backdrop-blur-md ${
+        className={`app-drag sticky top-0 z-40 flex h-10 items-center justify-between border-b border-white/[0.06] bg-[#0a0b0f] px-3 ${
           isArabic ? 'pl-36' : 'pr-36'
         }`}
       >

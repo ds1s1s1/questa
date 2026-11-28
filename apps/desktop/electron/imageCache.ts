@@ -72,6 +72,26 @@ export class DiskImageCache {
     };
   }
 
+  private evictTimer: NodeJS.Timeout | null = null;
+
+  private async readMetaAsync(metaPath: string): Promise<CacheMeta | null> {
+    try {
+      const raw = await fs.promises.readFile(metaPath, 'utf8');
+      return JSON.parse(raw) as CacheMeta;
+    } catch {
+      return null;
+    }
+  }
+
+  private scheduleEviction(): void {
+    if (this.evictTimer) return;
+    this.evictTimer = setTimeout(() => {
+      this.evictTimer = null;
+      this.evictIfNeeded();
+    }, 15_000);
+    this.evictTimer.unref?.();
+  }
+
   private readMeta(metaPath: string): CacheMeta | null {
     try {
       if (!fs.existsSync(metaPath)) return null;
@@ -81,13 +101,9 @@ export class DiskImageCache {
     }
   }
 
-  private touchMeta(metaPath: string, meta: CacheMeta): void {
-    try {
-      meta.lastAccessMs = Date.now();
-      fs.writeFileSync(metaPath, JSON.stringify(meta), 'utf8');
-    } catch {
-      // Non-fatal metadata refresh
-    }
+  private touchMetaAsync(metaPath: string, meta: CacheMeta): void {
+    meta.lastAccessMs = Date.now();
+    void fs.promises.writeFile(metaPath, JSON.stringify(meta), 'utf8').catch(() => {});
   }
 
   async getOrFetch(rawUrl: string): Promise<{ data: Buffer; mime: string } | null> {
@@ -95,17 +111,22 @@ export class DiskImageCache {
     const key = this.getKey(safeUrl);
     const { binPath, metaPath } = this.getPaths(key);
 
-    const existingMeta = this.readMeta(metaPath);
-    if (existingMeta && fs.existsSync(binPath)) {
-      const ageMs = Date.now() - existingMeta.lastAccessMs;
-      const data = fs.readFileSync(binPath);
-      this.touchMeta(metaPath, existingMeta);
-      // Fresh for 24h without network round-trip; revalidate in background if older
-      if (ageMs < 24 * 60 * 60 * 1000) {
+    const existingMeta = await this.readMetaAsync(metaPath);
+    if (existingMeta) {
+      const data = await fs.promises.readFile(binPath).catch(() => null);
+      if (data) {
+        const ageMs = Date.now() - existingMeta.lastAccessMs;
+        // Avoid writing metadata on every single image read; refresh at most hourly
+        if (ageMs > 60 * 60 * 1000) {
+          this.touchMetaAsync(metaPath, existingMeta);
+        }
+        // Fresh for 24h without network round-trip; revalidate in background if older
+        if (ageMs < 24 * 60 * 60 * 1000) {
+          return { data, mime: existingMeta.mime };
+        }
+        void this.fetchAndStore(safeUrl, key, existingMeta.etag);
         return { data, mime: existingMeta.mime };
       }
-      void this.fetchAndStore(safeUrl, key, existingMeta.etag);
-      return { data, mime: existingMeta.mime };
     }
 
     const pending = this.inflight.get(key);
@@ -132,10 +153,13 @@ export class DiskImageCache {
       if (etag) headers['If-None-Match'] = etag;
       const res = await fetch(safeUrl, { signal: controller.signal, headers });
 
-      if (res.status === 304 && fs.existsSync(binPath)) {
-        const meta = this.readMeta(metaPath);
-        if (meta) this.touchMeta(metaPath, meta);
-        return { data: fs.readFileSync(binPath), mime: meta?.mime ?? 'image/jpeg' };
+      if (res.status === 304) {
+        const data = await fs.promises.readFile(binPath).catch(() => null);
+        if (data) {
+          const meta = await this.readMetaAsync(metaPath);
+          if (meta) this.touchMetaAsync(metaPath, meta);
+          return { data, mime: meta?.mime ?? 'image/jpeg' };
+        }
       }
       if (!res.ok) return null;
 
@@ -147,8 +171,8 @@ export class DiskImageCache {
 
       const buf = Buffer.from(arr);
       const tmpBin = `${binPath}.tmp`;
-      fs.writeFileSync(tmpBin, buf);
-      fs.renameSync(tmpBin, binPath);
+      await fs.promises.writeFile(tmpBin, buf);
+      await fs.promises.rename(tmpBin, binPath);
 
       const meta: CacheMeta = {
         url: safeUrl,
@@ -157,8 +181,8 @@ export class DiskImageCache {
         size: buf.byteLength,
         lastAccessMs: Date.now(),
       };
-      fs.writeFileSync(metaPath, JSON.stringify(meta), 'utf8');
-      this.evictIfNeeded();
+      await fs.promises.writeFile(metaPath, JSON.stringify(meta), 'utf8');
+      this.scheduleEviction();
       return { data: buf, mime: contentType };
     } catch {
       return null;

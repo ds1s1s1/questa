@@ -473,10 +473,10 @@ export const LibraryView: React.FC<Props> = ({
                         toggleSelect(game.id);
                       }}
                       aria-label={`${isAr ? 'تحديد' : 'Select'} ${game.title}`}
-                      className={`flex h-6 w-6 items-center justify-center rounded-lg border backdrop-blur-md transition ${
+                      className={`flex h-6 w-6 items-center justify-center rounded-lg border transition-colors ${
                         selected
                           ? 'border-[var(--khatma-accent)] bg-[var(--khatma-accent)] text-[var(--khatma-accent-fg)]'
-                          : 'border-white/20 bg-black/55 text-transparent hover:border-white/50'
+                          : 'border-white/25 bg-[#090a0e]/85 text-transparent hover:border-white/50'
                       }`}
                     >
                       <Check className="h-3.5 w-3.5 stroke-[3]" />
@@ -484,13 +484,13 @@ export const LibraryView: React.FC<Props> = ({
 
                     <div className="flex items-center gap-1">
                       {game.isInstalled && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 backdrop-blur-md">
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/25 bg-emerald-950/90 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
                           <HardDrive className="h-2.5 w-2.5" />
                           {isAr ? 'مثبتة' : 'Installed'}
                         </span>
                       )}
                       {isCompleted && (
-                        <span className="rounded-lg bg-amber-400/25 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur-md">
+                        <span className="rounded-lg border border-amber-400/25 bg-amber-950/90 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                           {isAr ? 'مختمة' : 'Completed'}
                         </span>
                       )}
@@ -525,7 +525,7 @@ export const LibraryView: React.FC<Props> = ({
                           e.stopPropagation();
                           onHideGames([game]);
                         }}
-                        className="rounded-lg bg-black/75 p-1.5 text-slate-300 backdrop-blur-md hover:text-rose-300"
+                        className="rounded-lg bg-[#090a0e]/90 p-1.5 text-slate-300 hover:text-rose-300"
                         title={isAr ? 'إخفاء من المكتبة' : 'Hide from Library'}
                       >
                         <EyeOff className="h-3.5 w-3.5" />

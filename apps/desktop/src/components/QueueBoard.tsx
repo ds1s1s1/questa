@@ -394,10 +394,10 @@ const SortableGridCard: React.FC<{
                 onToggleSelect(game.id);
               }}
               aria-label={`تحديد ${game.title}`}
-              className={`flex h-6 w-6 items-center justify-center rounded-lg border backdrop-blur-md transition ${
+              className={`flex h-6 w-6 items-center justify-center rounded-lg border transition-colors ${
                 selected
                   ? 'border-[var(--khatma-accent)] bg-[var(--khatma-accent)] text-[var(--khatma-accent-fg)]'
-                  : 'border-white/20 bg-black/55 text-transparent hover:border-white/50'
+                  : 'border-white/25 bg-[#090a0e]/85 text-transparent hover:border-white/50'
               }`}
             >
               <Check className="h-3.5 w-3.5 stroke-[3]" />
@@ -405,7 +405,7 @@ const SortableGridCard: React.FC<{
 
             <div className="flex items-center gap-1">
               <span
-                className="rounded-lg bg-black/75 px-2 py-0.5 font-display text-[11px] font-black backdrop-blur-md tabular-nums"
+                className="rounded-lg bg-[#090a0e]/90 px-2 py-0.5 font-display text-[11px] font-black tabular-nums"
                 style={{ color: 'var(--khatma-accent)' }}
               >
                 {rankLabel}
@@ -415,7 +415,7 @@ const SortableGridCard: React.FC<{
                 {...attributes}
                 {...listeners}
                 onClick={(e) => e.stopPropagation()}
-                className="cursor-grab rounded-lg bg-black/65 p-1 text-slate-200 backdrop-blur-md hover:bg-black/90 active:cursor-grabbing"
+                className="cursor-grab rounded-lg bg-[#090a0e]/85 p-1 text-slate-200 hover:bg-black active:cursor-grabbing"
                 aria-label="اسحب للترتيب"
               >
                 <GripVertical className="h-3.5 w-3.5" />
@@ -426,7 +426,7 @@ const SortableGridCard: React.FC<{
           {/* Clean Poster Bottom: Only subtle Installed badge (Remaining time shown ONCE in card footer) */}
           {game.isInstalled && (
             <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex items-center justify-end gap-1 transition-opacity duration-150 group-hover:opacity-0">
-              <span className="rounded-lg bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 backdrop-blur-md">
+              <span className="rounded-lg border border-emerald-400/25 bg-emerald-950/90 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
                 مثبتة
               </span>
             </div>
@@ -475,7 +475,7 @@ const SortableGridCard: React.FC<{
                   }}
                   title="إزالة من جدول التختيم (تبقى في المكتبة)"
                   aria-label={`إزالة ${game.title} من الجدول`}
-                  className="rounded-lg bg-black/75 p-1.5 text-slate-300 backdrop-blur-md hover:text-amber-300"
+                  className="rounded-lg bg-[#090a0e]/90 p-1.5 text-slate-300 hover:text-amber-300"
                 >
                   <MinusCircle className="h-3.5 w-3.5" />
                 </button>
@@ -488,7 +488,7 @@ const SortableGridCard: React.FC<{
                     e.stopPropagation();
                     onHide(game);
                   }}
-                  className="rounded-lg bg-black/75 p-1.5 text-slate-300 backdrop-blur-md hover:text-rose-300"
+                  className="rounded-lg bg-[#090a0e]/90 p-1.5 text-slate-300 hover:text-rose-300"
                   title="إخفاء من المكتبة"
                 >
                   <EyeOff className="h-3.5 w-3.5" />

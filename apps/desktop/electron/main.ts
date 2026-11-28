@@ -240,6 +240,7 @@ function createWindow(): void {
     height: 880,
     minWidth: 1024,
     minHeight: 680,
+    transparent: false,
     backgroundColor: '#090a0e',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     title: 'كويستا — Questa',
@@ -281,9 +282,12 @@ function createWindow(): void {
   mainWindow.on('close', (event) => {
     const settings = db?.getSettings();
     const shouldHide = settings?.closeToTray ?? true;
+    // Hide immediately for 0ms visual closure whether minimizing to tray or quitting
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.hide();
+    }
     if (!isQuitting && shouldHide && tray) {
       event.preventDefault();
-      mainWindow?.hide();
     }
   });
 
@@ -818,18 +822,18 @@ app.whenReady().then(async () => {
       }
     }
 
-    // Serve packaged Vite dist assets securely over questa-app://
+    // Serve packaged Vite dist assets securely over questa-app:// (non-blocking I/O)
     const distRoot = path.join(__dirname, '..', 'dist');
-    protocol.handle('questa-app', (request) => {
+    protocol.handle('questa-app', async (request) => {
       try {
         const safeAsset = resolveDistAssetPath(request.url, distRoot);
-        if (!fs.existsSync(safeAsset)) {
+        const buf = await fs.promises.readFile(safeAsset).catch(() => null);
+        if (!buf) {
           return new Response('Not Found', { status: 404 });
         }
-        const buf = fs.readFileSync(safeAsset);
         const ext = path.extname(safeAsset).toLowerCase();
         const mime = DIST_MIME_TYPES[ext] ?? 'application/octet-stream';
-        return new Response(buf, { headers: { 'Content-Type': mime } });
+        return new Response(new Uint8Array(buf), { headers: { 'Content-Type': mime } });
       } catch {
         return new Response('Forbidden', { status: 403 });
       }
@@ -858,7 +862,11 @@ app.whenReady().then(async () => {
           }
           const mediaDir = path.resolve(app.getPath('userData'), 'profile-media');
           const resolved = path.resolve(mediaDir, fileName);
-          if (!resolved.startsWith(mediaDir + path.sep) || !fs.existsSync(resolved)) {
+          if (!resolved.startsWith(mediaDir + path.sep)) {
+            return new Response('Not Found', { status: 404 });
+          }
+          const buf = await fs.promises.readFile(resolved).catch(() => null);
+          if (!buf) {
             return new Response('Not Found', { status: 404 });
           }
           const ext = path.extname(resolved).toLowerCase();
@@ -871,7 +879,6 @@ app.whenReady().then(async () => {
             '.mp4': 'video/mp4',
             '.webm': 'video/webm',
           };
-          const buf = fs.readFileSync(resolved);
           return new Response(new Uint8Array(buf), {
             headers: {
               'Content-Type': mimeMap[ext] ?? 'application/octet-stream',
@@ -883,10 +890,10 @@ app.whenReady().then(async () => {
         const rawPath = reqUrl.searchParams.get('path') ?? '';
         const allowedRoots = getScreenshotAllowedRoots(db.getSettings().steamPath);
         const safePath = validateSafeImagePath(rawPath, allowedRoots);
-        const buf = fs.readFileSync(safePath);
+        const buf = await fs.promises.readFile(safePath);
         const ext = path.extname(safePath).toLowerCase();
         const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
-        return new Response(buf, {
+        return new Response(new Uint8Array(buf), {
           headers: {
             'Content-Type': mime,
             'Access-Control-Allow-Origin': '*',
@@ -957,6 +964,9 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.hide();
+  }
   tracker?.stop();
   discordRpc.disconnect();
   if (reminderInterval) clearInterval(reminderInterval);

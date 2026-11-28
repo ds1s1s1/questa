@@ -232,7 +232,7 @@ export const NowPlayingHero: React.FC<Props> = ({
             alt=""
             aria-hidden="true"
             decoding="async"
-            className="pointer-events-none absolute inset-0 h-full w-full scale-105 object-cover opacity-25 blur-[2px]"
+            className="pointer-events-none absolute inset-0 h-full w-full scale-105 object-cover opacity-25"
           />
         )}
         <div
@@ -315,7 +315,7 @@ export const NowPlayingHero: React.FC<Props> = ({
               </h1>
 
               {/* Time Left to Beat Prominent Card + 1-Click Playstyle Switcher */}
-              <div className="rounded-2xl border border-white/[0.08] bg-black/35 p-3.5 backdrop-blur-md">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#090a0e]/75 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-[11px] font-semibold text-slate-400">
