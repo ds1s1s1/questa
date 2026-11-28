@@ -1,0 +1,7 @@
+# Questa Electron Security & Packaging Rules
+
+1. **9/9 Electron Fuses Mandatory:** `RunAsNode=disabled`, `EnableCookieEncryption=enabled`, `EnableNodeOptionsEnvironmentVariable=disabled`, `EnableNodeCliInspectArguments=disabled`, `EnableEmbeddedAsarIntegrityValidation=enabled`, `OnlyLoadAppFromAsar=enabled`, `GrantFileProtocolExtraPrivileges=disabled`. Verify every packed build with REA `inspect_electron_fuses` and `audit_release_exposure` (0 High / 0 Medium).
+2. **Zero Source Maps in `app.asar`:** Keep renderer dependencies (`react`, `motion`, `@fontsource/*`, `@dnd-kit/*`, `firebase`, `lucide-react`) in `apps/desktop/package.json` `devDependencies` so Vite bundles them cleanly with zero `.js.map` files.
+3. **Strict IPC & Input Boundaries:** Validate every IPC argument (`appId` positive integer, `steamId` 17 digits, HTTPS-only URLs, `shell: false`, strict host allowlists for external links & `ImageCache` SSRF prevention). Never use `dangerouslySetInnerHTML` for Steam Bio/Showcases.
+4. **Secrets & Cloud Rules:** Store API keys exclusively via Electron `safeStorage` (Windows DPAPI). Never hand-edit `firebase/firestore.rules` (always audit with `firebase-security-rules-auditor` and delegate changes to `firestore-rules-author`).
+5. **Windows Build Discipline:** Always run `Stop-Process -Name "Khatma","Questa" -Force -ErrorAction SilentlyContinue` before `npm run pack:desktop`, and chain commands in PowerShell 5.1 via `cmd /c "cmd1 && cmd2"`.

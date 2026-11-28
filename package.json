@@ -1,0 +1,20 @@
+{
+  "name": "khatma-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/shared",
+    "apps/desktop",
+    "apps/web"
+  ],
+  "scripts": {
+    "test": "npm --workspace=@khatma/shared test && npm --workspace=@khatma/desktop test",
+    "typecheck": "npm --workspace=@khatma/shared run typecheck && npm --workspace=@khatma/desktop run typecheck && npm --workspace=@khatma/web run typecheck",
+    "build:shared": "npm --workspace=@khatma/shared run build",
+    "build:desktop": "npm --workspace=@khatma/desktop run build",
+    "build:web": "npm --workspace=@khatma/web run build",
+    "build": "npm run build:shared && npm run build:desktop && npm run build:web",
+    "pack:desktop": "npm run build:shared && npm --workspace=@khatma/desktop run pack",
+    "dist:win": "npm run build:shared && npm --workspace=@khatma/desktop run dist:win"
+  }
+}

@@ -1,0 +1,388 @@
+rules_version = '2';
+
+// ============================================================================
+// Khatma — Steam Completion Scheduler
+// Cloud Firestore Security Rules (Prototype — review and test before launch)
+// ============================================================================
+//
+// Assumed Data Model
+// ============================================================================
+//
+// Collection: profiles/{uid}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, immutable, must equal {uid})
+//   - username: string (required, 1..32 chars)
+//   - displayName: string (required, 1..64 chars)
+//   - avatarUrl: string (optional, 0..512 chars, empty or http(s) URL)
+//   - bannerUrl: string (optional, 0..512 chars, empty or http(s) URL)
+//   - bio: string (optional, 0..300 chars)
+//   - themeAccent: string (optional, 0..32 chars)
+//   - steamId: string (optional, 0..17 chars)
+//   - backloggdUsername: string (optional, 0..32 chars)
+//   - isPublic: bool (required)
+//   - stats: map (optional, <= 14 allowed numeric stat keys >= 0)
+//   - showcaseAppIds: list (optional, <= 12 items of int or string <= 32)
+//   - updatedAt: timestamp (required)
+//
+// Collection: steamIndex/{steamId}
+// Document ID: 17-digit SteamID64 string (^[0-9]{17}$)
+// Fields:
+//   - uid: string (required, immutable, must equal request.auth.uid)
+//   - username: string (required, 1..32 chars)
+//   - displayName: string (required, 1..64 chars)
+//   - avatarUrl: string (optional, 0..512 chars, empty or http(s) URL)
+//   - steamId: string (required, immutable, must equal {steamId} and ^[0-9]{17}$)
+//   - nowPlayingAppId: int | string | null (optional, string <= 32 chars)
+//   - nowPlayingTitle: string | null (optional, <= 200 chars)
+//   - recentCompletions: list (optional, <= 20 items)
+//   - libraryAppIds: list (optional, <= 2000 items of int or string <= 32)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{uid}/queue/{gameId}
+// Document ID: Game identifier
+// Fields:
+//   - id: string (optional, immutable if set, 1..128 chars)
+//   - appId: int | string (optional, int >= 0 or string 1..32 chars)
+//   - title: string (required, 1..200 chars)
+//   - status: string (required, enum: playing | side | up_next | on_hold | completed | dropped)
+//   - order: number (required, 0..1000000)
+//   - playtimeMinutes: number (required, 0..10000000)
+//   - estimatedHours: number (required, 0..2000)
+//   - rating: number | null (optional, 0..10)
+//   - note: string | null (optional, 0..500 chars)
+//   - coverUrl: string (optional, 0..512 chars, empty or http(s) URL)
+//   - headerUrl: string (optional, 0..512 chars, empty or http(s) URL)
+//   - seasonId: string | null (optional, 0..128 chars)
+//   - tags: list (optional, <= 20 items of string <= 32)
+//   - addedAt: timestamp (optional)
+//   - startedAt: timestamp | null (optional)
+//   - completedAt: timestamp | null (optional)
+//   - createdAt: timestamp (optional, immutable if set)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{uid}/seasons/{seasonId}
+// Document ID: Season identifier
+// Fields:
+//   - id: string (required, immutable, must equal {seasonId}, 1..128 chars)
+//   - name: string (required, 1..80 chars)
+//   - description: string (optional, 0..300 chars)
+//   - gameIds: list (required, <= 200 items)
+//   - color: string (optional, 0..32 chars)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{uid}/sessions/{sessionId}
+// Document ID: Session identifier
+// Fields:
+//   - id: string (required, immutable, must equal {sessionId}, 1..128 chars)
+//   - appId: int | string (required, int >= 0 or string 1..32 chars)
+//   - title: string (required, 1..200 chars)
+//   - startedAt: timestamp (required, immutable)
+//   - endedAt: timestamp | null (optional, must be >= startedAt when non-null)
+//   - durationMinutes: number (required, 0..1440)
+//   - source: string (required, 1..32 chars)
+//   - completedAfter: bool (required)
+//
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================================
+    // Helper Functions
+    // ========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isPublicProfile(uid) {
+      return exists(/databases/$(database)/documents/profiles/$(uid)) &&
+             get(/databases/$(database)/documents/profiles/$(uid)).data.isPublic == true;
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidUrlOrEmpty(val, maxLen) {
+      return val is string &&
+             val.size() <= maxLen &&
+             (val.size() == 0 || val.matches('^https?://.*'));
+    }
+
+    function isValidOptionalUrl(data, field, maxLen) {
+      return !(field in data) || isValidUrlOrEmpty(data[field], maxLen);
+    }
+
+    function isValidNumberRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidAppId(val) {
+      return (val is int && val >= 0) || isValidString(val, 1, 32);
+    }
+
+    function isValidSteamIdFormat(steamId) {
+      return steamId is string && steamId.matches('^[0-9]{17}$');
+    }
+
+    function isValidAppIdList(listVal, maxSize) {
+      return listVal is list &&
+             listVal.size() <= maxSize &&
+             (listVal.size() == 0 || isValidAppId(listVal[0]));
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ========================================================================
+    // Domain Validators
+    // ========================================================================
+
+    function isValidProfileStats(stats) {
+      let allowedStatKeys = [
+        'totalGames', 'completedCount', 'playingCount', 'upNextCount',
+        'sideCount', 'onHoldCount', 'droppedCount', 'totalHours',
+        'totalPlaytimeMinutes', 'completionRate', 'currentStreak',
+        'longestStreak', 'sessionsCount', 'averageRating'
+      ];
+      return stats is map &&
+             stats.keys().hasOnly(allowedStatKeys) &&
+             stats.keys().size() <= 14 &&
+             (!('totalGames' in stats) || isValidNumberRange(stats.totalGames, 0, 100000)) &&
+             (!('completedCount' in stats) || isValidNumberRange(stats.completedCount, 0, 100000)) &&
+             (!('playingCount' in stats) || isValidNumberRange(stats.playingCount, 0, 100000)) &&
+             (!('upNextCount' in stats) || isValidNumberRange(stats.upNextCount, 0, 100000)) &&
+             (!('sideCount' in stats) || isValidNumberRange(stats.sideCount, 0, 100000)) &&
+             (!('onHoldCount' in stats) || isValidNumberRange(stats.onHoldCount, 0, 100000)) &&
+             (!('droppedCount' in stats) || isValidNumberRange(stats.droppedCount, 0, 100000)) &&
+             (!('totalHours' in stats) || isValidNumberRange(stats.totalHours, 0, 1000000)) &&
+             (!('totalPlaytimeMinutes' in stats) || isValidNumberRange(stats.totalPlaytimeMinutes, 0, 60000000)) &&
+             (!('completionRate' in stats) || isValidNumberRange(stats.completionRate, 0, 100)) &&
+             (!('currentStreak' in stats) || isValidNumberRange(stats.currentStreak, 0, 10000)) &&
+             (!('longestStreak' in stats) || isValidNumberRange(stats.longestStreak, 0, 10000)) &&
+             (!('sessionsCount' in stats) || isValidNumberRange(stats.sessionsCount, 0, 1000000)) &&
+             (!('averageRating' in stats) || isValidNumberRange(stats.averageRating, 0, 10));
+    }
+
+    function isValidProfile(data, uid) {
+      let allowedFields = [
+        'uid', 'username', 'displayName', 'avatarUrl', 'bannerUrl',
+        'bio', 'themeAccent', 'steamId', 'backloggdUsername',
+        'isPublic', 'stats', 'showcaseAppIds', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+             hasRequiredFields(data, ['uid', 'username', 'displayName', 'isPublic', 'updatedAt']) &&
+             data.uid is string && data.uid == uid &&
+             isValidString(data.username, 1, 32) &&
+             isValidString(data.displayName, 1, 64) &&
+             isValidOptionalUrl(data, 'avatarUrl', 512) &&
+             isValidOptionalUrl(data, 'bannerUrl', 512) &&
+             isValidOptionalString(data, 'bio', 0, 300) &&
+             isValidOptionalString(data, 'themeAccent', 0, 32) &&
+             isValidOptionalString(data, 'steamId', 0, 17) &&
+             isValidOptionalString(data, 'backloggdUsername', 0, 32) &&
+             data.isPublic is bool &&
+             (!('stats' in data) || isValidProfileStats(data.stats)) &&
+             (!('showcaseAppIds' in data) || isValidAppIdList(data.showcaseAppIds, 12)) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidRecentCompletionItem(item) {
+      return isValidAppId(item) ||
+             (item is map &&
+              item.keys().hasOnly(['appId', 'title', 'completedAt', 'playtimeMinutes']) &&
+              item.keys().size() <= 4 &&
+              (!('appId' in item) || isValidAppId(item.appId)) &&
+              (!('title' in item) || isValidString(item.title, 1, 200)) &&
+              (!('completedAt' in item) || item.completedAt is timestamp) &&
+              (!('playtimeMinutes' in item) || isValidNumberRange(item.playtimeMinutes, 0, 10000000)));
+    }
+
+    function isValidSteamIndex(data, steamId) {
+      let allowedFields = [
+        'uid', 'username', 'displayName', 'avatarUrl', 'steamId',
+        'nowPlayingAppId', 'nowPlayingTitle', 'recentCompletions',
+        'libraryAppIds', 'updatedAt'
+      ];
+      return isValidSteamIdFormat(steamId) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             hasRequiredFields(data, ['uid', 'username', 'displayName', 'steamId', 'updatedAt']) &&
+             data.uid is string && data.uid == request.auth.uid &&
+             isValidString(data.username, 1, 32) &&
+             isValidString(data.displayName, 1, 64) &&
+             isValidOptionalUrl(data, 'avatarUrl', 512) &&
+             data.steamId is string && data.steamId == steamId &&
+             (!('nowPlayingAppId' in data) || data.nowPlayingAppId == null || isValidAppId(data.nowPlayingAppId)) &&
+             isValidOptionalNullableString(data, 'nowPlayingTitle', 0, 200) &&
+             (!('recentCompletions' in data) ||
+              (data.recentCompletions is list &&
+               data.recentCompletions.size() <= 20 &&
+               (data.recentCompletions.size() == 0 || isValidRecentCompletionItem(data.recentCompletions[0])))) &&
+             (!('libraryAppIds' in data) || isValidAppIdList(data.libraryAppIds, 2000)) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidQueueItem(data) {
+      let allowedFields = [
+        'id', 'appId', 'title', 'status', 'order', 'playtimeMinutes',
+        'estimatedHours', 'rating', 'note', 'coverUrl', 'headerUrl',
+        'seasonId', 'tags', 'addedAt', 'startedAt', 'completedAt',
+        'createdAt', 'updatedAt'
+      ];
+      let validStatuses = [
+        'playing', 'side', 'up_next', 'on_hold', 'completed', 'dropped'
+      ];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+             hasRequiredFields(data, ['title', 'status', 'order', 'playtimeMinutes', 'estimatedHours', 'updatedAt']) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             (!('appId' in data) || isValidAppId(data.appId)) &&
+             isValidString(data.title, 1, 200) &&
+             data.status is string && data.status in validStatuses &&
+             isValidNumberRange(data.order, 0, 1000000) &&
+             isValidNumberRange(data.playtimeMinutes, 0, 10000000) &&
+             isValidNumberRange(data.estimatedHours, 0, 2000) &&
+             (!('rating' in data) || data.rating == null || isValidNumberRange(data.rating, 0, 10)) &&
+             isValidOptionalNullableString(data, 'note', 0, 500) &&
+             isValidOptionalUrl(data, 'coverUrl', 512) &&
+             isValidOptionalUrl(data, 'headerUrl', 512) &&
+             isValidOptionalNullableString(data, 'seasonId', 0, 128) &&
+             (!('tags' in data) ||
+              (data.tags is list &&
+               data.tags.size() <= 20 &&
+               (data.tags.size() == 0 || isValidString(data.tags[0], 1, 32)))) &&
+             (!('addedAt' in data) || data.addedAt is timestamp) &&
+             (!('startedAt' in data) || data.startedAt == null || data.startedAt is timestamp) &&
+             (!('completedAt' in data) || data.completedAt == null || data.completedAt is timestamp) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidSeason(data, seasonId) {
+      let allowedFields = [
+        'id', 'name', 'description', 'gameIds', 'color', 'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+             hasRequiredFields(data, ['id', 'name', 'gameIds', 'createdAt', 'updatedAt']) &&
+             isValidString(data.id, 1, 128) && data.id == seasonId &&
+             isValidString(data.name, 1, 80) &&
+             isValidOptionalString(data, 'description', 0, 300) &&
+             data.gameIds is list && data.gameIds.size() <= 200 &&
+             (data.gameIds.size() == 0 || isValidString(data.gameIds[0], 1, 128) || data.gameIds[0] is int) &&
+             isValidOptionalString(data, 'color', 0, 32) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidSession(data, sessionId) {
+      let allowedFields = [
+        'id', 'appId', 'title', 'startedAt', 'endedAt',
+        'durationMinutes', 'source', 'completedAfter'
+      ];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+             hasRequiredFields(data, ['id', 'appId', 'title', 'startedAt', 'durationMinutes', 'source', 'completedAfter']) &&
+             isValidString(data.id, 1, 128) && data.id == sessionId &&
+             isValidAppId(data.appId) &&
+             isValidString(data.title, 1, 200) &&
+             data.startedAt is timestamp &&
+             (!('endedAt' in data) || data.endedAt == null ||
+              (data.endedAt is timestamp && data.endedAt >= data.startedAt)) &&
+             isValidNumberRange(data.durationMinutes, 0, 1440) &&
+             isValidString(data.source, 1, 32) &&
+             data.completedAfter is bool;
+    }
+
+    // ========================================================================
+    // Collection Rules
+    // ========================================================================
+
+    // Public/private user profiles (strictly no PII/secrets in profile schema)
+    match /profiles/{uid} {
+      allow read: if isOwner(uid) ||
+                     (resource != null && resource.data.isPublic == true);
+      allow create: if isOwner(uid) && isValidProfile(request.resource.data, uid);
+      allow update: if isOwner(uid) &&
+                       isValidProfile(request.resource.data, uid) &&
+                       areImmutableFieldsUnchanged(['uid']);
+      allow delete: if isOwner(uid);
+    }
+
+    // SteamID64 lookup index for signed-in friend/community discovery
+    match /steamIndex/{steamId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+                       isValidSteamIndex(request.resource.data, steamId);
+      allow update: if isAuthenticated() &&
+                       resource.data.uid == request.auth.uid &&
+                       isValidSteamIndex(request.resource.data, steamId) &&
+                       areImmutableFieldsUnchanged(['uid', 'steamId']);
+      allow delete: if isAuthenticated() &&
+                       resource.data.uid == request.auth.uid;
+    }
+
+    // User-owned subcollections
+    match /users/{uid} {
+
+      // Completion queue items (readable by owner or if owner's profile is public)
+      match /queue/{gameId} {
+        allow read: if isOwner(uid) || isPublicProfile(uid);
+        allow create: if isOwner(uid) && isValidQueueItem(request.resource.data);
+        allow update: if isOwner(uid) &&
+                         isValidQueueItem(request.resource.data) &&
+                         (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+                         (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+        allow delete: if isOwner(uid);
+      }
+
+      // Curated completion seasons (readable by owner or if owner's profile is public)
+      match /seasons/{seasonId} {
+        allow read: if isOwner(uid) || isPublicProfile(uid);
+        allow create: if isOwner(uid) && isValidSeason(request.resource.data, seasonId);
+        allow update: if isOwner(uid) &&
+                         isValidSeason(request.resource.data, seasonId) &&
+                         areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      // Private play sessions (strictly owner-only)
+      match /sessions/{sessionId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidSession(request.resource.data, sessionId);
+        allow update: if isOwner(uid) &&
+                         isValidSession(request.resource.data, sessionId) &&
+                         areImmutableFieldsUnchanged(['id', 'startedAt']);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
