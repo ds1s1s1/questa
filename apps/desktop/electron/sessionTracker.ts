@@ -11,6 +11,7 @@ export interface ActiveTrackedGame {
 
 export class SessionTracker {
   private timer: NodeJS.Timeout | null = null;
+  private running = false;
   private active: ActiveTrackedGame | null = null;
   private lateNightWarned = false;
 
@@ -22,17 +23,28 @@ export class SessionTracker {
   ) {}
 
   start(): void {
-    if (this.timer) return;
-    this.timer = setInterval(() => {
-      void this.tick();
-    }, 15000);
+    if (this.running) return;
+    this.running = true;
+    this.scheduleNext();
   }
 
   stop(): void {
+    this.running = false;
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
+  }
+
+  private scheduleNext(): void {
+    if (!this.running) return;
+    // Poll every 30s when idle; tighten to 15s only while a play session is active
+    const delayMs = this.active ? 15_000 : 30_000;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.tick().finally(() => this.scheduleNext());
+    }, delayMs);
+    this.timer.unref?.();
   }
 
   getActiveSession(): ActiveTrackedGame | null {
@@ -59,8 +71,10 @@ export class SessionTracker {
   }
 
   private async tick(): Promise<void> {
-    const running = await this.listRunningProcessNames();
     const games = this.getGames().filter((g) => g.executableName);
+    if (games.length === 0 && !this.active) return;
+
+    const running = await this.listRunningProcessNames();
 
     const matched = games.find(
       (g) => g.executableName && running.has(g.executableName.toLowerCase())

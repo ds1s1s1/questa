@@ -947,15 +947,17 @@ app.whenReady().then(async () => {
   createWindow();
   setupTray();
   setupPlayReminderLoop();
+  // Defer background HLTB/store hydration until onboarding is complete so cold idle stays whisper-quiet
   setTimeout(() => {
+    if (!db.getSettings().onboardingCompleted) return;
     const initial = db.getGames();
     if (initial.length > 0) {
       const prioritized = initial
         .slice()
         .sort((a, b) => Number(Boolean(b.inSchedule)) - Number(Boolean(a.inSchedule)) || a.order - b.order);
-      hydrator.enqueue(prioritized.slice(0, 40), false);
+      hydrator.enqueue(prioritized.slice(0, 25), false);
     }
-  }, 2500);
+  }, 5000);
   } catch (err) {
     dialog.showErrorBox('Questa Startup Error', String(err));
     app.quit();

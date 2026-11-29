@@ -214,8 +214,20 @@ textarea:focus-visible {
   position: absolute;
   inset: 0;
   width: 45%;
+  opacity: 0;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.26), transparent);
-  animation: khatma-shimmer 2.8s ease-in-out infinite;
+  transform: translateX(-100%);
+}
+
+.khatma-shimmer:hover::after {
+  opacity: 1;
+  animation: khatma-shimmer 0.85s ease-out;
+}
+
+.questa-paused *,
+.questa-paused *::before,
+.questa-paused *::after {
+  animation-play-state: paused !important;
 }
 
 .queue-row-opt {

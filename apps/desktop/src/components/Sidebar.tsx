@@ -262,8 +262,11 @@ export const Sidebar: React.FC<Props> = React.memo(({
                     style={{ color: 'var(--khatma-accent)' }}
                   >
                     <span
-                      className="h-1.5 w-1.5 animate-pulse rounded-full"
-                      style={{ backgroundColor: 'var(--khatma-accent)' }}
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{
+                        backgroundColor: 'var(--khatma-accent)',
+                        boxShadow: '0 0 8px var(--khatma-accent)',
+                      }}
                     />
                     {isArabic ? 'تحت اللعب الآن' : 'Now Playing'}
                   </span>

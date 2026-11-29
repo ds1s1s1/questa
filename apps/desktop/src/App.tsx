@@ -49,14 +49,13 @@ const SettingsModal = lazy(() =>
 const OnboardingWizard = lazy(() =>
   import('./components/OnboardingWizard.js').then((m) => ({ default: m.OnboardingWizard }))
 );
-import {
-  getCurrentFirebaseUser,
-  matchSteamFriendsWithApp,
-  pushToFirestore,
-  signInFirebase,
-  subscribeTwoWaySync,
-} from './lib/firebaseSync.js';
 import type { SecretStatusDto } from './types/global.js';
+
+let firebaseSyncPromise: Promise<typeof import('./lib/firebaseSync.js')> | null = null;
+const loadFirebaseSync = () => {
+  if (!firebaseSyncPromise) firebaseSyncPromise = import('./lib/firebaseSync.js');
+  return firebaseSyncPromise;
+};
 
 const DEFAULT_PROFILE: UserProfile = {
   uid: 'local-player',
@@ -221,62 +220,132 @@ export const App: React.FC = () => {
     });
   }, [settings.language, settings.theme]);
 
-  // Gamepad / Big Picture Navigation (#5)
+  // Pause decorative animations automatically when minimized/hidden in tray
+  useEffect(() => {
+    const syncVisibility = () => {
+      document.documentElement.classList.toggle('questa-paused', document.hidden);
+    };
+    syncVisibility();
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => document.removeEventListener('visibilitychange', syncVisibility);
+  }, []);
+
+  // Event-driven Gamepad / Big Picture Navigation (0% idle CPU when no controller attached)
   useEffect(() => {
     const tabOrder: TabKey[] = ['home', 'queue', 'library', 'discover', 'social', 'hall'];
     let lastButtonPress = 0;
-    const interval = setInterval(() => {
-      const pads = navigator.getGamepads?.() ?? [];
-      const pad = pads.find(Boolean);
-      if (!pad) {
-        setGamepadActive(false);
-        return;
-      }
-      setGamepadActive(true);
-      const now = Date.now();
-      if (now - lastButtonPress < 280) return;
+    let interval: ReturnType<typeof setInterval> | null = null;
 
-      if (pad.buttons[4]?.pressed) {
-        lastButtonPress = now;
-        setTab((curr) => tabOrder[(tabOrder.indexOf(curr) - 1 + tabOrder.length) % tabOrder.length]);
-      } else if (pad.buttons[5]?.pressed) {
-        lastButtonPress = now;
-        setTab((curr) => tabOrder[(tabOrder.indexOf(curr) + 1) % tabOrder.length]);
+    const stopPolling = () => {
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
       }
-    }, 120);
-    return () => clearInterval(interval);
+    };
+
+    const startPolling = () => {
+      if (interval !== null || document.hidden) return;
+      interval = setInterval(() => {
+        if (document.hidden) {
+          stopPolling();
+          return;
+        }
+        const pads = navigator.getGamepads?.() ?? [];
+        const pad = pads.find(Boolean);
+        if (!pad) {
+          setGamepadActive(false);
+          stopPolling();
+          return;
+        }
+        setGamepadActive(true);
+        const now = Date.now();
+        if (now - lastButtonPress < 280) return;
+
+        if (pad.buttons[4]?.pressed) {
+          lastButtonPress = now;
+          setTab((curr) => tabOrder[(tabOrder.indexOf(curr) - 1 + tabOrder.length) % tabOrder.length]);
+        } else if (pad.buttons[5]?.pressed) {
+          lastButtonPress = now;
+          setTab((curr) => tabOrder[(tabOrder.indexOf(curr) + 1) % tabOrder.length]);
+        }
+      }, 120);
+    };
+
+    const onConnected = () => {
+      setGamepadActive(true);
+      startPolling();
+    };
+    const onDisconnected = () => {
+      if (!(navigator.getGamepads?.() ?? []).some(Boolean)) {
+        setGamepadActive(false);
+        stopPolling();
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else if ((navigator.getGamepads?.() ?? []).some(Boolean)) {
+        startPolling();
+      }
+    };
+
+    if ((navigator.getGamepads?.() ?? []).some(Boolean)) {
+      setGamepadActive(true);
+      startPolling();
+    }
+
+    window.addEventListener('gamepadconnected', onConnected);
+    window.addEventListener('gamepaddisconnected', onDisconnected);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopPolling();
+      window.removeEventListener('gamepadconnected', onConnected);
+      window.removeEventListener('gamepaddisconnected', onDisconnected);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
-  // Two-way Firestore realtime listener
+  // Two-way Firestore realtime listener (dynamically loaded only when Firebase is configured)
   useEffect(() => {
     const fbCfg = settings.firebaseConfig;
-    const user = getCurrentFirebaseUser(fbCfg);
-    if (!fbCfg || !user) return;
+    if (!fbCfg) return;
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
 
-    setFirebaseUserEmail(user.email || user.uid.slice(0, 8));
-    return subscribeTwoWaySync(fbCfg, user.uid, (remote) => {
-      if (remote.profile) {
-        setProfile((prev) => {
-          const next = { ...prev, ...remote.profile };
-          void window.khatma?.saveProfile(next);
-          return next;
-        });
-      }
-      if (remote.games && remote.games.length > 0) {
-        setGames((prev) => {
-          const map = new Map(prev.map((g) => [g.id, g]));
-          for (const rg of remote.games!) {
-            const existing = map.get(rg.id);
-            if (existing && rg.updatedAt && rg.updatedAt > existing.updatedAt) {
-              map.set(rg.id, { ...existing, ...rg });
+    void loadFirebaseSync().then((fbMod) => {
+      if (cancelled) return;
+      const user = fbMod.getCurrentFirebaseUser(fbCfg);
+      if (!user) return;
+      setFirebaseUserEmail(user.email || user.uid.slice(0, 8));
+      unsub = fbMod.subscribeTwoWaySync(fbCfg, user.uid, (remote) => {
+        if (remote.profile) {
+          setProfile((prev) => {
+            const next = { ...prev, ...remote.profile };
+            void window.khatma?.saveProfile(next);
+            return next;
+          });
+        }
+        if (remote.games && remote.games.length > 0) {
+          setGames((prev) => {
+            const map = new Map(prev.map((g) => [g.id, g]));
+            for (const rg of remote.games!) {
+              const existing = map.get(rg.id);
+              if (existing && rg.updatedAt && rg.updatedAt > existing.updatedAt) {
+                map.set(rg.id, { ...existing, ...rg });
+              }
             }
-          }
-          const merged = Array.from(map.values());
-          void window.khatma?.saveGames(merged);
-          return merged;
-        });
-      }
+            const merged = Array.from(map.values());
+            void window.khatma?.saveGames(merged);
+            return merged;
+          });
+        }
+      });
     });
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, [settings.firebaseConfig, firebaseUserEmail]);
 
   const schedule = useMemo(
@@ -1020,18 +1089,21 @@ export const App: React.FC = () => {
                     }
                     onSignInFirebase={async (mode) => {
                       if (!settings.firebaseConfig) return;
-                      const user = await signInFirebase(settings.firebaseConfig, mode);
+                      const fbMod = await loadFirebaseSync();
+                      const user = await fbMod.signInFirebase(settings.firebaseConfig, mode);
                       if (user) {
                         setFirebaseUserEmail(user.email || user.uid.slice(0, 8));
-                        await pushToFirestore(settings.firebaseConfig, user.uid, profile, games, seasons);
+                        await fbMod.pushToFirestore(settings.firebaseConfig, user.uid, profile, games, seasons);
                         setToast('تم الربط والمزامنة مع السحابة بنجاح!');
                       }
                     }}
                     onPushSync={async () => {
                       const fb = settings.firebaseConfig;
-                      const user = getCurrentFirebaseUser(fb);
-                      if (!fb || !user) return;
-                      await pushToFirestore(fb, user.uid, profile, games, seasons);
+                      if (!fb) return;
+                      const fbMod = await loadFirebaseSync();
+                      const user = fbMod.getCurrentFirebaseUser(fb);
+                      if (!user) return;
+                      await fbMod.pushToFirestore(fb, user.uid, profile, games, seasons);
                       const updatedSettings = { ...settings, lastSyncAt: new Date().toISOString() };
                       setSettings(updatedSettings);
                       await window.khatma?.saveSettings(updatedSettings);
@@ -1048,8 +1120,11 @@ export const App: React.FC = () => {
                         return;
                       }
                       try {
-                        const steamFriends = await window.khatma.fetchSteamFriends();
-                        const matched = await matchSteamFriendsWithApp(
+                        const [fbMod, steamFriends] = await Promise.all([
+                          loadFirebaseSync(),
+                          window.khatma.fetchSteamFriends(),
+                        ]);
+                        const matched = await fbMod.matchSteamFriendsWithApp(
                           settings.firebaseConfig,
                           steamFriends,
                           games
