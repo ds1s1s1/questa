@@ -21,7 +21,8 @@
         "transparent": false,
         "visible": false,
         "center": true,
-        "backgroundColor": "#07080C"
+        "backgroundColor": "#07080C",
+        "additionalBrowserArgs": "--disable-extensions --disable-background-networking --disable-sync --disable-default-apps --disable-component-update"
       }
     ],
     "security": {

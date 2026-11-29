@@ -16,7 +16,7 @@ export const HeroPreviewDeck: React.FC<{ lang: Lang }> = ({ lang }) => {
         }}
       />
 
-      <div className="q-float-slow relative h-[210px] w-[246px]">
+      <div className="q-hero-deck relative h-[210px] w-[246px]">
         {/* Back tilted cover card (Left/Indigo) */}
         <div
           className="absolute top-5 left-1 h-[124px] w-[86px] rounded-xl border border-indigo-400/25 p-2.5 shadow-2xl"
