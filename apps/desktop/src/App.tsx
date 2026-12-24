@@ -148,13 +148,16 @@ export const App: React.FC = () => {
   const latestGames = useRef(games);
   latestGames.current = games;
 
-  const persistGames = useCallback(async (next: GameItem[]) => {
+  /** Resolves to false when the save failed; the error is on screen then, so do not show a success message over it. */
+  const persistGames = useCallback(async (next: GameItem[]): Promise<boolean> => {
     latestGames.current = next;
     setGames(next);
     try {
       await window.khatma?.saveGames(next);
+      return true;
     } catch (err) {
       showError(err);
+      return false;
     }
   }, [showError]);
 
@@ -428,7 +431,7 @@ export const App: React.FC = () => {
       if (g.id === sideId) return { ...g, status: 'playing' as const, order: 1, updatedAt: now };
       return g;
     });
-    await persistGames(next);
+    if (!(await persistGames(next))) return;
     setToast(isArabic ? `تم التبديل: ${sideSlotGame.title} أصبحت في الخانة الأساسية.` : `Swapped: ${sideSlotGame.title} is now your main game.`);
   };
 
@@ -470,14 +473,14 @@ export const App: React.FC = () => {
       ? await window.khatma.addSession(sess)
       : [sess, ...sessions];
     setSessions(nextSessions);
-    await persistGames(
+    const saved = await persistGames(
       games.map((g) =>
         g.id === game.id
           ? { ...g, playtimeMinutes: g.playtimeMinutes + minutes, updatedAt: new Date().toISOString() }
           : g
       )
     );
-    setToast(isArabic ? `تم تسجيل جلسة ${minutes} دقيقة للعبة ${game.title}.` : `Logged ${minutes} min for ${game.title}.`);
+    if (saved) setToast(isArabic ? `تم تسجيل جلسة ${minutes} دقيقة للعبة ${game.title}.` : `Logged ${minutes} min for ${game.title}.`);
   };
 
 
@@ -566,7 +569,7 @@ export const App: React.FC = () => {
     };
     setSettings(nextSettings);
     if (window.khatma) await window.khatma.saveSettings(nextSettings);
-    await persistGames(games.filter((g) => !targetIds.has(g.id)));
+    if (!(await persistGames(games.filter((g) => !targetIds.has(g.id))))) return;
     setToast(
       targets.length === 1
         ? isArabic ? `تم إخفاء ${targets[0].title} من المكتبة.` : `${targets[0].title} is hidden from the library.`
@@ -601,7 +604,7 @@ export const App: React.FC = () => {
         updatedAt: now,
       };
     });
-    await persistGames(next);
+    if (!(await persistGames(next))) return;
     setToast(
       currentlyIn
         ? isArabic ? `تمت إزالة ${target.title} من جدول التختيم (لا تزال في مكتبتك).` : `${target.title} left the schedule (it is still in your library).`
@@ -636,7 +639,7 @@ export const App: React.FC = () => {
         updatedAt: now,
       };
     });
-    await persistGames(next);
+    if (!(await persistGames(next))) return;
     setToast(
       inSchedule
         ? isArabic ? `تمت إضافة ${gameIds.length} ألعاب إلى جدول التختيم!` : `${gameIds.length} games added to the schedule!`
@@ -652,7 +655,7 @@ export const App: React.FC = () => {
       setToast(isArabic ? 'لا توجد ألعاب متاحة في المكتبة للاقتراح حالياً.' : 'There are no games in the library to suggest right now.');
       return;
     }
-    await persistGames(next);
+    if (!(await persistGames(next))) return;
     setTab('queue');
     setToast(isArabic ? `تم تجهيز خطة متوازنة من ${added} ألعاب في جدول التختيم!` : `A balanced plan of ${added} games is ready in your schedule!`);
   };
@@ -832,8 +835,9 @@ export const App: React.FC = () => {
                             ? { ...g, whereLeftOff: note, updatedAt: new Date().toISOString() }
                             : g
                         )
-                      );
-                      setToast(isArabic ? 'تم حفظ ملاحظة وين وقفت بنجاح.' : 'Your note is saved.');
+                      ).then((saved) => {
+                        if (saved) setToast(isArabic ? 'تم حفظ ملاحظة وين وقفت بنجاح.' : 'Your note is saved.');
+                      });
                     }
                     setEndedSessionPrompt(null);
                   }}
