@@ -394,6 +394,24 @@ export function calculateSchedule(
   return entries;
 }
 
+/**
+ * Puts the shown games in a new order. They only trade places with each other, so sorting a
+ * filtered or searched list never moves those games ahead of the ones the filter hides.
+ */
+export function applyVisibleOrder(
+  games: GameItem[],
+  shownInNewOrder: GameItem[],
+  nowIso: string = new Date().toISOString()
+): GameItem[] {
+  const shown = new Set(shownInNewOrder.map((g) => g.id));
+  let next = 0;
+  return games
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .map((g) => (shown.has(g.id) ? shownInNewOrder[next++] : g))
+    .map((g, i) => (g.order === i + 1 ? g : { ...g, order: i + 1, updatedAt: nowIso }));
+}
+
 export type SwipeTriageDirection = 'right' | 'up' | 'down' | 'left';
 
 /**

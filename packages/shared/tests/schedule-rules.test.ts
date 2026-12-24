@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyAntiBurnoutOrder,
   applySwipeTriageAction,
+  applyVisibleOrder,
   buildPlayHeatmap,
   calculateSchedule,
   checkFranchiseChainViolations,
@@ -236,5 +237,21 @@ describe('Backloggd import', () => {
 
   it('reads a JSON file saved with a byte order mark', () => {
     expect(parseBackloggdJson('\uFEFF[{"title":"Hades"}]')).toHaveLength(1);
+  });
+});
+
+describe('reordering a filtered list', () => {
+  const games = ['a', 'b', 'c', 'd', 'e'].map((id, i) => makeGame(id, { order: i + 1 }));
+  const ids = (list: GameItem[]) => list.map((g) => g.id).join('');
+
+  it('swaps the shown games among their own places and leaves hidden games where they are', () => {
+    const next = applyVisibleOrder(games, [games[3], games[1]], '2030-01-01');
+    expect(ids(next)).toBe('adcbe');
+    expect(next.map((g) => g.order)).toEqual([1, 2, 3, 4, 5]);
+    expect(next.filter((g) => g.updatedAt === '2030-01-01').map((g) => g.id)).toEqual(['d', 'b']);
+  });
+
+  it('moves everything when the whole list is shown', () => {
+    expect(ids(applyVisibleOrder(games, [...games].reverse()))).toBe('edcba');
   });
 });
