@@ -22,7 +22,9 @@ describe('custom profile CSS from a shared theme file', () => {
   );
 
   it('cannot cover the window', () => {
-    expect(sanitizeScopedProfileCss('.a { position: fixed; color: red; }')).toBe('.questa-profile-root .a { color: red; }');
+    const safe = '.questa-profile-root .a { color: red; }';
+    expect(sanitizeScopedProfileCss('.a { position: fixed; color: red; }')).toBe(safe);
+    expect(sanitizeScopedProfileCss('.a { position: fi\\78 ed; color: red; }')).toBe(safe);
   });
 
   it('keeps ordinary styling', () => {

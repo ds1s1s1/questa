@@ -102,6 +102,9 @@ describe('desktop security validators', () => {
     expect(() =>
       resolveDistAssetPath('questa-app://app/../../electron/main.js', distRoot)
     ).toThrow();
+    expect(() => resolveDistAssetPath('questa-app://app/..%5C..%5Csecrets.bin', distRoot)).toThrow();
+    // A drive letter has no '..' or backslash, so only the final folder check stops it
+    expect(() => resolveDistAssetPath('questa-app://app/C:/Windows/win.ini', distRoot)).toThrow();
     expect(() => resolveDistAssetPath('questa-app://evil/index.html', distRoot)).toThrow();
   });
 
