@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import type { AppSettings, UserProfile } from '@khatma/shared';
 import type { SecretStatusDto } from '../types/global.js';
+import { errorText } from '../lib/errorText.js';
+import { profileFromSteam } from '../lib/steamProfile.js';
 import { QuestaLogo } from './BrandMark.js';
 
 interface Props {
@@ -117,46 +119,12 @@ export const OnboardingWizard: React.FC<Props> = ({
 
       const sp = await window.khatma.fetchFullSteamProfile();
       setDraftProfile((prev) => ({
-        ...prev,
-        steamId: sp.steamId,
-        displayName: sp.personaName || prev.displayName,
+        ...profileFromSteam(sp, prev),
         username:
           sp.personaName
             .toLowerCase()
             .replace(/[^a-z0-9_.-]/g, '')
             .slice(0, 24) || prev.username,
-        avatarUrl: sp.avatarUrl,
-        avatarMode: 'steam',
-        bio: sp.bioSummary ?? '',
-        steamPersonaName: sp.personaName,
-        steamRealName: sp.realName,
-        steamThemeColor: sp.themeColor,
-        steamMiniProfileBgUrl: sp.miniProfileBgUrl,
-        steamLevel: sp.steamLevel,
-        steamBadgesCount: sp.badgesCount,
-        steamXp: sp.steamXp,
-        steamCountryCode: sp.countryCode,
-        steamMemberSinceYear: sp.memberSinceYear,
-        steamYearsOfService: sp.yearsOfService,
-        steamPersonaState: sp.personaState,
-        steamCurrentGame: sp.currentGame,
-        steamProfileUrl: sp.profileUrl,
-        steamBackgroundUrl: sp.backgroundUrl,
-        steamBackgroundVideoUrl: sp.backgroundVideoUrl,
-        steamAvatarFrameUrl: sp.avatarFrameUrl,
-        steamFeaturedBadge: sp.featuredBadge,
-        steamShowcases: sp.showcases,
-        steamRecent2WeeksHours: sp.recent2WeeksHours,
-        steamSidebarCounts: sp.sidebarCounts,
-        steamTopBadges: sp.topBadges,
-        steamTopGroups: sp.topGroups,
-        steamPrivacyState: sp.privacyState,
-        steamOwnedGamesCount: sp.ownedGamesCount,
-        steamTotalHours: sp.totalHours,
-        steamFriendsCount: sp.friendsCount,
-        steamTopFriends: sp.topFriends,
-        steamRecentGames: sp.recentGames,
-        useSteamMirrorLayout: true,
       }));
       setStatusMsg(
         isAr

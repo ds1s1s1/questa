@@ -25,7 +25,7 @@ import {
 } from '@khatma/shared';
 import { KhatmaDatabase } from './db.js';
 import { SecretsVault } from './secrets.js';
-import { decryptBackup, encryptBackup } from './backup.js';
+import { decryptBackup, encryptBackup, writeAtomicFile } from './backup.js';
 import {
   resolveDistAssetPath,
   validateExternalUrl,
@@ -53,8 +53,9 @@ import {
 import { mergeGames, pickNowPlaying } from './gameMerge.js';
 import { SessionTracker } from './sessionTracker.js';
 import { DiscordRpcClient } from './discordRpc.js';
+import { UserFacingError } from './errors.js';
 import { DiskImageCache } from './imageCache.js';
-import { MetadataHydrator } from './metadataHydrator.js';
+import { applyHydration, MetadataHydrator } from './metadataHydrator.js';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -133,10 +134,15 @@ function handle<Args extends unknown[]>(
   channel: string,
   listener: (event: Electron.IpcMainInvokeEvent, ...args: Args) => unknown
 ): void {
-  ipcMain.handle(channel, (event, ...args) => {
+  ipcMain.handle(channel, async (event, ...args) => {
     const origin = process.env.VITE_DEV_SERVER_URL ?? 'questa-app://app/';
     if (!event.senderFrame?.url.startsWith(origin)) throw new Error('Blocked IPC sender');
-    return listener(event, ...(args as Args));
+    try {
+      return await listener(event, ...(args as Args));
+    } catch (err) {
+      if (err instanceof UserFacingError) throw new Error(tr(err.ar, err.en));
+      throw err;
+    }
   });
 }
 
@@ -785,7 +791,7 @@ function registerIpcHandlers(): void {
     });
     if (res.canceled || !res.filePath) return false;
     const encrypted = encryptBackup(db.exportPayload(), passphrase);
-    fs.writeFileSync(res.filePath, encrypted, 'utf8');
+    writeAtomicFile(res.filePath, encrypted);
     return true;
   });
 
@@ -824,7 +830,7 @@ app.whenReady().then(async () => {
       const current = db.getGames();
       const idx = current.findIndex((g) => g.id === patch.id);
       if (idx === -1) return;
-      const merged: GameItem = { ...current[idx], ...patch };
+      const merged = applyHydration(current[idx], patch);
       db.upsertGames([merged]);
       sendToWindow('metadata:updated', merged);
     });

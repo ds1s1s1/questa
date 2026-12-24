@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { UserFacingError } from './errors.js';
 
 const ALLOWED_EXTERNAL_HOSTS = new Set([
   'www.backloggd.com',
@@ -44,7 +45,10 @@ export function validateExternalUrl(rawUrl: string): string {
 export function validateSteamId(steamId: string): string {
   const clean = (steamId || '').trim();
   if (!/^\d{17}$/.test(clean)) {
-    throw new Error('SteamID64 must be exactly 17 digits');
+    throw new UserFacingError(
+      'أدخل SteamID64 المكوّن من 17 رقمًا في الإعدادات.',
+      'SteamID64 must be exactly 17 digits. Add it in Settings.'
+    );
   }
   return clean;
 }
@@ -52,7 +56,10 @@ export function validateSteamId(steamId: string): string {
 export function validateUsername(username: string): string {
   const clean = (username || '').trim();
   if (!/^[a-zA-Z0-9_.-]{1,32}$/.test(clean)) {
-    throw new Error('Username must be 1-32 alphanumeric, _, ., or - characters');
+    throw new UserFacingError(
+      'اسم المستخدم من 1 إلى 32 حرفًا إنجليزيًا أو رقمًا، ويقبل . و_ و-.',
+      'Username must be 1-32 alphanumeric, _, ., or - characters'
+    );
   }
   return clean;
 }

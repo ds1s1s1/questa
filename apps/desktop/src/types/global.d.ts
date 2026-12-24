@@ -54,6 +54,8 @@ export interface FullSteamProfileDto {
   friendsCount: number;
   topFriends: SteamTopFriend[];
   recentGames: SteamRecentGame[];
+  /** Fields Steam did not answer for this time. */
+  unavailable?: string[];
   games?: GameItem[];
 }
 

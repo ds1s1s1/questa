@@ -51,7 +51,7 @@ export async function detectSteamInstallPath(): Promise<string | null> {
   if (process.platform === 'win32') {
     try {
       const { stdout } = await execFileAsync(
-        'reg',
+        path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe'),
         ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'],
         { timeout: 3000 }
       );
@@ -83,8 +83,14 @@ export function getSteamLibraryPaths(steamRoot: string): string[] {
   if (fs.existsSync(primaryApps)) libs.add(steamRoot);
 
   const vdfPath = path.join(primaryApps, 'libraryfolders.vdf');
-  if (fs.existsSync(vdfPath)) {
-    const parsed = parseVdf(fs.readFileSync(vdfPath, 'utf8'));
+  let vdf = '';
+  try {
+    vdf = fs.readFileSync(vdfPath, 'utf8');
+  } catch {
+    // Missing or locked: the main library still works
+  }
+  if (vdf) {
+    const parsed = parseVdf(vdf);
     const foldersObj = (parsed.libraryfolders ?? parsed.LibraryFolders ?? {}) as VdfObject;
     for (const val of Object.values(foldersObj)) {
       if (typeof val === 'string' && fs.existsSync(val)) {

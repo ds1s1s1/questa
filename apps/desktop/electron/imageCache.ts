@@ -87,18 +87,9 @@ export class DiskImageCache {
     if (this.evictTimer) return;
     this.evictTimer = setTimeout(() => {
       this.evictTimer = null;
-      this.evictIfNeeded();
+      void this.evictIfNeeded();
     }, 15_000);
     this.evictTimer.unref?.();
-  }
-
-  private readMeta(metaPath: string): CacheMeta | null {
-    try {
-      if (!fs.existsSync(metaPath)) return null;
-      return JSON.parse(fs.readFileSync(metaPath, 'utf8')) as CacheMeta;
-    } catch {
-      return null;
-    }
   }
 
   private touchMetaAsync(metaPath: string, meta: CacheMeta): void {
@@ -124,15 +115,22 @@ export class DiskImageCache {
         if (ageMs < 24 * 60 * 60 * 1000) {
           return { data, mime: existingMeta.mime };
         }
-        void this.fetchAndStore(safeUrl, key, existingMeta.etag);
+        void this.fetchOnce(safeUrl, key, existingMeta.etag);
         return { data, mime: existingMeta.mime };
       }
     }
 
+    return this.fetchOnce(safeUrl, key, existingMeta?.etag);
+  }
+
+  private fetchOnce(
+    safeUrl: string,
+    key: string,
+    etag?: string
+  ): Promise<{ data: Buffer; mime: string } | null> {
     const pending = this.inflight.get(key);
     if (pending) return pending;
-
-    const job = this.fetchAndStore(safeUrl, key, existingMeta?.etag).finally(() => {
+    const job = this.fetchAndStore(safeUrl, key, etag).finally(() => {
       this.inflight.delete(key);
     });
     this.inflight.set(key, job);
@@ -191,14 +189,15 @@ export class DiskImageCache {
     }
   }
 
-  evictIfNeeded(): void {
+  /** Async on purpose: reading thousands of files at once would freeze every window. */
+  async evictIfNeeded(): Promise<void> {
     try {
-      const files = fs.readdirSync(this.cacheDir).filter((f) => f.endsWith('.json'));
+      const files = (await fs.promises.readdir(this.cacheDir)).filter((f) => f.endsWith('.json'));
       const entries: Array<{ key: string; meta: CacheMeta }> = [];
       let totalBytes = 0;
 
       for (const f of files) {
-        const meta = this.readMeta(path.join(this.cacheDir, f));
+        const meta = await this.readMetaAsync(path.join(this.cacheDir, f));
         if (!meta) continue;
         entries.push({ key: f.replace(/\.json$/, ''), meta });
         totalBytes += meta.size;
@@ -210,8 +209,8 @@ export class DiskImageCache {
       for (const entry of entries) {
         if (totalBytes <= this.maxBytes * 0.85) break;
         const { binPath, metaPath } = this.getPaths(entry.key);
-        fs.rmSync(binPath, { force: true });
-        fs.rmSync(metaPath, { force: true });
+        await fs.promises.rm(binPath, { force: true });
+        await fs.promises.rm(metaPath, { force: true });
         totalBytes -= entry.meta.size;
       }
     } catch {

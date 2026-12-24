@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { SyncPayload } from '@khatma/shared';
+import { UserFacingError } from './errors.js';
 
 const MAGIC_HEADER = 'QUESTA_BACKUP_V1';
 const LEGACY_MAGIC_HEADER = 'KHATMA_BACKUP_V1';
@@ -14,9 +15,18 @@ export interface EncryptedBackupEnvelope {
   ciphertext: string;
 }
 
+const notABackup = () =>
+  new UserFacingError(
+    'هذا الملف ليس نسخة احتياطية من كويستا.',
+    'This file does not contain a Questa backup'
+  );
+
 export function encryptBackup(payload: SyncPayload, passphrase: string): string {
   if (!passphrase || passphrase.length < 6) {
-    throw new Error('Passphrase must be at least 6 characters');
+    throw new UserFacingError(
+      'كلمة مرور النسخة 6 أحرف على الأقل.',
+      'Passphrase must be at least 6 characters'
+    );
   }
 
   const salt = crypto.randomBytes(16);
@@ -39,22 +49,29 @@ export function encryptBackup(payload: SyncPayload, passphrase: string): string 
 }
 
 export function decryptBackup(rawEnvelope: string, passphrase: string): SyncPayload {
-  if (!rawEnvelope || rawEnvelope.length > 20 * 1024 * 1024) {
-    throw new Error('Invalid backup file size');
-  }
+  if (!rawEnvelope || rawEnvelope.length > 128 * 1024 * 1024) throw notABackup();
   if (!passphrase || passphrase.length < 6) {
-    throw new Error('Passphrase must be at least 6 characters');
+    throw new UserFacingError(
+      'كلمة مرور النسخة 6 أحرف على الأقل.',
+      'Passphrase must be at least 6 characters'
+    );
   }
 
-  const parsed = JSON.parse(rawEnvelope) as Partial<EncryptedBackupEnvelope>;
+  let parsed: Partial<EncryptedBackupEnvelope>;
+  try {
+    parsed = JSON.parse(rawEnvelope) as Partial<EncryptedBackupEnvelope>;
+  } catch {
+    throw notABackup();
+  }
   if (
+    !parsed ||
     (parsed.magic !== MAGIC_HEADER && parsed.magic !== LEGACY_MAGIC_HEADER) ||
     !parsed.salt ||
     !parsed.iv ||
     !parsed.tag ||
     !parsed.ciphertext
   ) {
-    throw new Error('Corrupted or unrecognized Khatma backup header');
+    throw notABackup();
   }
 
   const salt = Buffer.from(parsed.salt, 'base64');
@@ -63,11 +80,17 @@ export function decryptBackup(rawEnvelope: string, passphrase: string): SyncPayl
   const ciphertext = Buffer.from(parsed.ciphertext, 'base64');
 
   const key = crypto.scryptSync(passphrase, salt, 32, { N: 16384, r: 8, p: 1 });
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(tag);
-
-  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-  return JSON.parse(decrypted.toString('utf8')) as SyncPayload;
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return JSON.parse(decrypted.toString('utf8')) as SyncPayload;
+  } catch {
+    throw new UserFacingError(
+      'كلمة المرور غير صحيحة أو الملف تالف.',
+      'The passphrase is wrong or the file is damaged.'
+    );
+  }
 }
 
 export function writeAtomicFile(filePath: string, content: string | Buffer): void {

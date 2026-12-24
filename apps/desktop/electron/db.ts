@@ -14,6 +14,7 @@ import {
   type UserProfile,
 } from '@khatma/shared';
 import { writeAtomicFile, writeAtomicFileAsync } from './backup.js';
+import { UserFacingError } from './errors.js';
 import { isNonGameSteamTool } from './steamLocal.js';
 import type { HltbEstimate } from './metadataHydrator.js';
 
@@ -587,7 +588,10 @@ export class KhatmaDatabase {
       !Array.isArray(payload.games) ||
       !payload.games.every((g) => g && typeof g.id === 'string' && typeof g.title === 'string')
     ) {
-      throw new Error('This file does not contain a Questa backup');
+      throw new UserFacingError(
+        'هذا الملف ليس نسخة احتياطية من كويستا.',
+        'This file does not contain a Questa backup'
+      );
     }
     this.transaction(() => {
       if (payload.profile) this.saveProfile(payload.profile);

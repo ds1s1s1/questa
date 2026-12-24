@@ -13,35 +13,68 @@ import type {
   SteamSidebarCounts,
   SteamTopFriend,
 } from '@khatma/shared';
+import { UserFacingError } from './errors.js';
 import { validateSteamId, validateUsername } from './security.js';
 import { isNonGameSteamTool } from './steamLocal.js';
 
 const FETCH_TIMEOUT_MS = 10000;
 const MAX_HTML_BYTES = 1536 * 1024;
 
+function httpError(status: number): UserFacingError {
+  if (status === 401 || status === 403) {
+    return new UserFacingError(
+      'رفض Steam الطلب. تأكد من مفتاح Steam Web API في الإعدادات وأن بروفايلك عام.',
+      'Steam refused the request. Check your Steam Web API key in Settings and that your profile is public.',
+      status
+    );
+  }
+  if (status === 429) {
+    return new UserFacingError(
+      'وصلت Steam طلبات كثيرة. انتظر دقيقة ثم حاول مرة أخرى.',
+      'Steam is getting too many requests. Wait a minute, then try again.',
+      status
+    );
+  }
+  return new UserFacingError(
+    `لا يستجيب Steam حاليًا (${status}). حاول مرة أخرى لاحقًا.`,
+    `Steam is not responding right now (${status}). Try again later.`,
+    status
+  );
+}
+
 async function fetchJsonWithTimeout<T>(url: string, headers?: Record<string, string>): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(url, { signal: controller.signal, headers });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} from ${new URL(url).hostname}`);
-    }
+    if (!res.ok) throw httpError(res.status);
     return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof UserFacingError) throw err;
+    throw new UserFacingError(
+      'تعذر الاتصال بـ Steam. تحقق من الإنترنت ثم حاول مرة أخرى.',
+      'Could not reach Steam. Check your internet connection, then try again.'
+    );
   } finally {
     clearTimeout(timer);
   }
 }
 
+const privateGamesError = () =>
+  new UserFacingError(
+    'لم يشارك Steam قائمة ألعابك. اجعل «تفاصيل اللعبة» عامة في إعدادات خصوصية Steam ثم حاول مرة أخرى.',
+    'Steam did not share your game list. Set "Game details" to Public in your Steam privacy settings, then try again.'
+  );
+
 export function decodeHtmlEntities(input: string): string {
   return (input || '')
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&#x27;/gi, "'")
-    .replace(/&nbsp;/g, ' ');
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
 }
 
 export function stripHtmlToPlainText(input: string): string {
@@ -574,7 +607,9 @@ export async function fetchOwnedSteamGames(
     };
   }>(url);
 
-  const rawGames = data.response?.games ?? [];
+  // A private library comes back as an empty object, an empty one as game_count: 0
+  if (data.response?.game_count === undefined && !data.response?.games) throw privateGamesError();
+  const rawGames = data.response.games ?? [];
   const now = new Date().toISOString();
 
   return rawGames
@@ -666,22 +701,17 @@ export async function fetchSteamFriendsList(
     friendslist?: { friends?: Array<{ steamid: string }> };
   }>(friendListUrl);
 
-  const friendIds = (friendResp.friendslist?.friends ?? [])
-    .map((f) => f.steamid)
-    .slice(0, 100);
-  if (friendIds.length === 0) return [];
-
-  const summariesUrl =
-    `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/` +
-    `?key=${encodeURIComponent(apiKey)}&steamids=${friendIds.join(',')}`;
-
-  const summaries = await fetchJsonWithTimeout<{
-    response?: {
-      players?: Array<{ steamid: string; personaname: string; avatarfull: string }>;
-    };
-  }>(summariesUrl);
-
-  return summaries.response?.players ?? [];
+  const friendIds = (friendResp.friendslist?.friends ?? []).map((f) => f.steamid);
+  const friends: Array<{ steamid: string; personaname: string; avatarfull: string }> = [];
+  // GetPlayerSummaries takes at most 100 IDs per call
+  for (let i = 0; i < friendIds.length; i += 100) {
+    const summaries = await fetchJsonWithTimeout<{ response?: { players?: typeof friends } }>(
+      `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/` +
+        `?key=${encodeURIComponent(apiKey)}&steamids=${friendIds.slice(i, i + 100).join(',')}`
+    );
+    friends.push(...(summaries.response?.players ?? []));
+  }
+  return friends;
 }
 
 export async function fetchPlayerAchievements(
@@ -707,7 +737,11 @@ export async function fetchPlayerAchievements(
           unlocktime?: number;
         }>;
       };
-    }>(playerUrl),
+    }>(playerUrl).catch((err) => {
+      // Steam answers 400 for games that have no achievements
+      if (err instanceof UserFacingError && err.status === 400) return { playerstats: undefined };
+      throw err;
+    }),
     fetchJsonWithTimeout<{
       game?: {
         availableGameStats?: {
@@ -809,7 +843,12 @@ export async function fetchBackloggdProfileHtml(username: string): Promise<strin
 
 export async function resolveSteamInput(input: string, apiKey?: string): Promise<string> {
   const trimmed = (input || '').trim();
-  if (!trimmed) throw new Error('أدخل رابط حساب Steam أو SteamID64');
+  if (!trimmed) {
+    throw new UserFacingError(
+      'أدخل رابط حساب Steam أو SteamID64.',
+      'Enter your Steam profile link or SteamID64.'
+    );
+  }
 
   const directMatch = trimmed.match(/\b(\d{17})\b/);
   if (directMatch) return validateSteamId(directMatch[1]);
@@ -819,11 +858,17 @@ export async function resolveSteamInput(input: string, apiKey?: string): Promise
   if (vanityUrlMatch?.[1]) {
     vanity = vanityUrlMatch[1];
   } else if (/steamcommunity\.com\/profiles\//i.test(trimmed)) {
-    throw new Error('لم يتم العثور على SteamID64 صالح في الرابط');
+    throw new UserFacingError(
+      'لا يحتوي الرابط على SteamID64 صالح.',
+      'This link has no valid SteamID64.'
+    );
   }
 
   if (!apiKey) {
-    throw new Error('تحويل الاسم المخصص (Vanity ID) يتطلب Steam API Key أو أدخل 17 رقمًا مباشرة');
+    throw new UserFacingError(
+      'يحتاج الاسم المخصص إلى مفتاح Steam Web API. أضف المفتاح أو أدخل SteamID64 المكوّن من 17 رقمًا.',
+      'A custom profile name needs a Steam Web API key. Add the key or enter your 17-digit SteamID64.'
+    );
   }
 
   const url =
@@ -834,7 +879,10 @@ export async function resolveSteamInput(input: string, apiKey?: string): Promise
   }>(url);
 
   if (res.response?.success !== 1 || !res.response.steamid) {
-    throw new Error('تعذر العثور على حساب Steam بهذا الاسم');
+    throw new UserFacingError(
+      'لا يوجد حساب Steam بهذا الاسم.',
+      'There is no Steam account with this name.'
+    );
   }
   return validateSteamId(res.response.steamid);
 }
@@ -872,6 +920,8 @@ export interface FullSteamProfileDto {
   topFriends: SteamTopFriend[];
   recentGames: SteamRecentGame[];
   ownedGames: GameItem[];
+  /** Fields Steam did not answer for this time. */
+  unavailable: string[];
 }
 
 function toSteamCommunityAssetUrl(raw?: string): string | undefined {
@@ -911,6 +961,16 @@ export async function fetchFullSteamProfile(
 ): Promise<FullSteamProfileDto> {
   const validId = validateSteamId(steamId);
   const keyEnc = encodeURIComponent(apiKey);
+  const unavailable: Array<keyof FullSteamProfileDto> = [];
+  /** A part that fails is listed in `unavailable`, so the caller keeps the last good value. */
+  const optional = <T extends object>(
+    fields: Array<keyof FullSteamProfileDto>,
+    request: Promise<T>
+  ): Promise<Partial<T>> =>
+    request.catch(() => {
+      unavailable.push(...fields);
+      return {};
+    });
 
   const [summaryRes, levelRes, badgesRes, itemsRes, ownedRes, friendsRawRes, recentRes, profileHtml] =
     await Promise.all([
@@ -932,15 +992,15 @@ export async function fetchFullSteamProfile(
         `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/?key=${keyEnc}&steamids=${validId}`
       ),
 
-      fetchJsonWithTimeout<{ response?: { player_level?: number } }>(
+      optional(['steamLevel'], fetchJsonWithTimeout<{ response?: { player_level?: number } }>(
         `https://api.steampowered.com/IPlayerService/GetSteamLevel/v1/?key=${keyEnc}&steamid=${validId}`
-      ).catch(() => ({ response: { player_level: 0 } })),
+      )),
 
-      fetchJsonWithTimeout<{ response?: { badges?: unknown[]; player_xp?: number } }>(
+      optional(['badgesCount', 'steamXp'], fetchJsonWithTimeout<{ response?: { badges?: unknown[]; player_xp?: number } }>(
         `https://api.steampowered.com/IPlayerService/GetBadges/v1/?key=${keyEnc}&steamid=${validId}`
-      ).catch(() => ({ response: { badges: [], player_xp: 0 } })),
+      )),
 
-      fetchJsonWithTimeout<{
+      optional(['miniProfileBgUrl', 'backgroundUrl', 'backgroundVideoUrl', 'avatarFrameUrl'], fetchJsonWithTimeout<{
         response?: {
           profile_background?: {
             image_large?: string;
@@ -955,24 +1015,27 @@ export async function fetchFullSteamProfile(
         };
       }>(
         `https://api.steampowered.com/IPlayerService/GetProfileItemsEquipped/v1/?key=${keyEnc}&steamid=${validId}`
-      ).catch(() => ({ response: {} })),
+      )),
 
-      fetchJsonWithTimeout<{
+      optional(['ownedGamesCount', 'totalHours'], fetchJsonWithTimeout<{
         response?: {
           game_count?: number;
           games?: Array<{ appid: number; name?: string; playtime_forever?: number }>;
         };
       }>(
         `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${keyEnc}&steamid=${validId}&include_appinfo=true&include_played_free_games=true&format=json`
-      ).catch(() => ({ response: { game_count: 0, games: [] } })),
+      ).then((data) => {
+        if (data.response?.game_count === undefined && !data.response?.games) throw privateGamesError();
+        return data;
+      })),
 
-      fetchJsonWithTimeout<{
+      optional(['friendsCount', 'topFriends'], fetchJsonWithTimeout<{
         friendslist?: { friends?: Array<{ steamid: string }> };
       }>(
         `https://api.steampowered.com/ISteamUser/GetFriendList/v0001/?key=${keyEnc}&steamid=${validId}&relationship=friend`
-      ).catch(() => ({ friendslist: { friends: [] } })),
+      )),
 
-      fetchJsonWithTimeout<{
+      optional(['recentGames', 'recent2WeeksHours'], fetchJsonWithTimeout<{
         response?: {
           games?: Array<{
             appid: number;
@@ -983,16 +1046,30 @@ export async function fetchFullSteamProfile(
         };
       }>(
         `https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames/v0001/?key=${keyEnc}&steamid=${validId}&count=8`
-      ).catch(() => ({ response: { games: [] } })),
+      )),
 
       fetchPublicProfileHtml(validId),
     ]);
 
   const player = summaryRes.response?.players?.[0];
   if (!player) {
-    throw new Error('لم يتم العثور على بيانات بروفايل Steam');
+    throw new UserFacingError(
+      'لا يوجد حساب Steam بهذا الرقم.',
+      'There is no Steam account with this ID.'
+    );
   }
 
+  if (!profileHtml) {
+    unavailable.push(
+      'bioSummary',
+      'themeColor',
+      'featuredBadge',
+      'showcases',
+      'sidebarCounts',
+      'topBadges',
+      'topGroups'
+    );
+  }
   const parsedHtml = parseSteamProfileHtml(profileHtml);
   const privacyState: SteamPrivacyState =
     player.communityvisibilitystate !== undefined && player.communityvisibilitystate < 3
@@ -1210,5 +1287,6 @@ export async function fetchFullSteamProfile(
     topFriends,
     recentGames,
     ownedGames,
+    unavailable,
   };
 }

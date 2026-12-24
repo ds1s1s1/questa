@@ -504,7 +504,7 @@ describe('DiskImageCache SSRF guard & HLTB fallback helpers', () => {
     expect(() => validateCacheImageUrl('https://evil.example.com/cover.jpg')).toThrow();
   });
 
-  it('evicts oldest cached images when exceeding LRU ceiling', () => {
+  it('evicts oldest cached images when exceeding LRU ceiling', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'questa-cache-test-'));
     try {
       const cache = new DiskImageCache(tmpDir, 120);
@@ -519,7 +519,7 @@ describe('DiskImageCache SSRF guard & HLTB fallback helpers', () => {
         path.join(dir, 'new.json'),
         JSON.stringify({ url: 'https://b', mime: 'image/jpeg', size: 80, lastAccessMs: 9000 })
       );
-      cache.evictIfNeeded();
+      await cache.evictIfNeeded();
       expect(fs.existsSync(path.join(dir, 'old.img'))).toBe(false);
       expect(fs.existsSync(path.join(dir, 'new.img'))).toBe(true);
     } finally {

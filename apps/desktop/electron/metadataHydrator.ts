@@ -22,6 +22,7 @@ interface HltbAuthCache {
 
 let cachedHltbAuth: HltbAuthCache | null = null;
 let authRefreshPromise: Promise<HltbAuthCache | null> | null = null;
+let authFailedAtMs = 0;
 
 export function normalizeGameTitleForHltb(title: string): string {
   return (title || '')
@@ -86,6 +87,8 @@ export async function discoverHltbAuth(force = false): Promise<HltbAuthCache | n
     return cachedHltbAuth;
   }
   if (authRefreshPromise) return authRefreshPromise;
+  // The site is down or blocks us: do not ask again for every game in the queue
+  if (Date.now() - authFailedAtMs < 10 * 60 * 1000) return null;
 
   authRefreshPromise = (async () => {
     try {
@@ -139,7 +142,10 @@ export async function discoverHltbAuth(force = false): Promise<HltbAuthCache | n
         }
       }
 
-      if (!token) return null;
+      if (!token) {
+        authFailedAtMs = Date.now();
+        return null;
+      }
       cachedHltbAuth = { searchPath, token, fetchedAtMs: Date.now() };
       return cachedHltbAuth;
     } finally {
@@ -378,20 +384,21 @@ export class MetadataHydrator {
       const nowIso = new Date().toISOString();
       if (remote) {
         estimate = { ...remote, source: 'hltb', fetchedAt: nowIso };
+      } else if (game.hltbSource === 'hltb' && game.hltbMainHours) {
+        // Offline or not found this time: real hours beat a new guess
+        estimate = {
+          mainHours: game.hltbMainHours,
+          extrasHours: game.hltbExtrasHours ?? game.hltbMainHours,
+          completionistHours: game.hltbCompletionistHours ?? game.hltbMainHours,
+          source: 'hltb',
+          fetchedAt: game.hltbUpdatedAt ?? nowIso,
+        };
       } else {
         const fallback = estimateHoursHeuristic(game.title, genres, tags);
         estimate = { ...fallback, source: 'heuristic', fetchedAt: nowIso };
       }
       this.store.setHltbCache(cacheKey, estimate);
     }
-
-    const style = game.completionStyle || 'main';
-    const estimatedHours =
-      style === 'extras'
-        ? estimate.extrasHours
-        : style === 'completionist'
-          ? estimate.completionistHours
-          : estimate.mainHours;
 
     return {
       id: game.id,
@@ -403,10 +410,25 @@ export class MetadataHydrator {
       hltbMainHours: estimate.mainHours,
       hltbExtrasHours: estimate.extrasHours,
       hltbCompletionistHours: estimate.completionistHours,
-      hltbSource: game.manualEstimatedHours ? 'manual' : estimate.source,
+      hltbSource: estimate.source,
       hltbUpdatedAt: estimate.fetchedAt,
-      estimatedHours: game.manualEstimatedHours ?? estimatedHours,
       updatedAt: new Date().toISOString(),
     };
   }
+}
+
+/** Adds fetched metadata to the game as it is now; the player may have edited it while it was queued. */
+export function applyHydration(game: GameItem, patch: Partial<GameItem>): GameItem {
+  const next = { ...game, ...patch };
+  const byStyle = {
+    main: next.hltbMainHours,
+    extras: next.hltbExtrasHours,
+    completionist: next.hltbCompletionistHours,
+  };
+  return {
+    ...next,
+    hltbSource: game.manualEstimatedHours ? 'manual' : next.hltbSource,
+    estimatedHours:
+      game.manualEstimatedHours ?? byStyle[game.completionStyle || 'main'] ?? game.estimatedHours,
+  };
 }

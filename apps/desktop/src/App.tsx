@@ -22,6 +22,8 @@ import {
   type UserProfile,
 } from '@khatma/shared';
 import { applyThemeToDocument, QUESTA_THEMES } from './lib/themes.js';
+import { errorText } from './lib/errorText.js';
+import { profileFromSteam } from './lib/steamProfile.js';
 import { Sidebar, type TabKey } from './components/Sidebar.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { GameInspectorDrawer } from './components/GameInspectorDrawer.js';
@@ -1030,44 +1032,7 @@ export const App: React.FC = () => {
                       if (!window.khatma) return;
                       try {
                         const sp = await window.khatma.fetchFullSteamProfile();
-                        const updated: UserProfile = {
-                          ...profile,
-                          steamId: sp.steamId,
-                          displayName: sp.personaName || profile.displayName,
-                          avatarUrl: sp.avatarUrl,
-                          avatarMode: 'steam',
-                          bio: sp.bioSummary ?? '',
-                          steamPersonaName: sp.personaName,
-                          steamRealName: sp.realName,
-                          steamThemeColor: sp.themeColor,
-                          steamMiniProfileBgUrl: sp.miniProfileBgUrl,
-                          steamLevel: sp.steamLevel,
-                          steamBadgesCount: sp.badgesCount,
-                          steamXp: sp.steamXp,
-                          steamCountryCode: sp.countryCode,
-                          steamMemberSinceYear: sp.memberSinceYear,
-                          steamYearsOfService: sp.yearsOfService,
-                          steamPersonaState: sp.personaState,
-                          steamCurrentGame: sp.currentGame,
-                          steamProfileUrl: sp.profileUrl,
-                          steamBackgroundUrl: sp.backgroundUrl,
-                          steamBackgroundVideoUrl: sp.backgroundVideoUrl,
-                          steamAvatarFrameUrl: sp.avatarFrameUrl,
-                          steamFeaturedBadge: sp.featuredBadge,
-                          steamShowcases: sp.showcases,
-                          steamRecent2WeeksHours: sp.recent2WeeksHours,
-                          steamSidebarCounts: sp.sidebarCounts,
-                          steamTopBadges: sp.topBadges,
-                          steamTopGroups: sp.topGroups,
-                          steamPrivacyState: sp.privacyState,
-                          steamOwnedGamesCount: sp.ownedGamesCount,
-                          steamTotalHours: sp.totalHours,
-                          steamFriendsCount: sp.friendsCount,
-                          steamTopFriends: sp.topFriends,
-                          steamRecentGames: sp.recentGames,
-                          useSteamMirrorLayout: true,
-                        };
-                        await handleSaveProfile(updated);
+                        await handleSaveProfile(profileFromSteam(sp, profile));
                         if (sp.games && sp.games.length > 0) {
                           setGames(sp.games);
                         }

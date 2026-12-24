@@ -59,12 +59,16 @@ export class DiscordRpcClient {
       sock.once('connect', () => {
         clearTimeout(timeout);
         this.socket = sock;
+        // Discord closed: forget the pipe, so the next update connects again
+        sock.once('close', () => {
+          if (this.socket === sock) this.disconnect();
+        });
         this.connectedClientId = clientId;
         sock.write(this.encodeFrame(0, { v: 1, client_id: clientId }));
         resolve();
       });
 
-      sock.once('error', (err) => {
+      sock.on('error', (err) => {
         clearTimeout(timeout);
         sock.destroy();
         reject(err);
