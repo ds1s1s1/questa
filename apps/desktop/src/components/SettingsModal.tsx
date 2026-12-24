@@ -129,7 +129,7 @@ export const SettingsModal: React.FC<Props> = ({
     if (firebaseJson.trim()) {
       try {
         parsedFirebase = JSON.parse(firebaseJson);
-        if (!parsedFirebase?.apiKey || !parsedFirebase.projectId) throw new Error('incomplete');
+        if (!parsedFirebase?.apiKey || !parsedFirebase.projectId || !parsedFirebase.appId) throw new Error('incomplete');
       } catch {
         setFailed(true);
         setMsg(isAr ? 'صيغة Firebase JSON غير صالحة.' : 'This is not valid Firebase JSON.');
