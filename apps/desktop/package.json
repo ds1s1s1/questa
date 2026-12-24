@@ -68,6 +68,7 @@
       "dist-electron/**/*",
       "assets/**/*",
       "package.json",
+      "!**/node_modules/sql.js/dist/!(sql-wasm.js|sql-wasm.wasm)",
       "!**/*.map",
       "!**/*.d.ts"
     ],
