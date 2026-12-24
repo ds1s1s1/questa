@@ -420,7 +420,7 @@ export const App: React.FC = () => {
                               ? 'border border-amber-300/60 bg-amber-400/20 text-[#F7CF75]'
                               : active
                                 ? 'scale-105 bg-[#E5A93C] text-[#07080C] shadow-[0_0_16px_rgba(229,169,60,0.55)]'
-                                : 'border border-white/[0.14] bg-[#0D1018] text-slate-500'
+                                : 'border border-white/[0.14] bg-[#0D1018] text-slate-400'
                           }`}
                         >
                           {done ? <Check className="h-3.5 w-3.5 stroke-[2.8]" /> : idx + 1}
@@ -428,7 +428,7 @@ export const App: React.FC = () => {
                       </div>
                       <span
                         className={`truncate text-xs font-semibold transition-colors ${
-                          active ? 'text-white' : done ? 'text-amber-200/90' : 'text-slate-500'
+                          active ? 'text-white' : done ? 'text-amber-200/90' : 'text-slate-400'
                         }`}
                       >
                         {t.steps[s]}
@@ -544,6 +544,7 @@ export const App: React.FC = () => {
                     <input
                       type="text"
                       dir="ltr"
+                      aria-label={t.installFolderLabel}
                       value={destDir}
                       onChange={(e) => setDestDir(e.target.value)}
                       className="min-w-0 flex-1 rounded-xl border border-white/[0.1] bg-[#07080C] px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-amber-400/60"
