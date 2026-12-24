@@ -222,8 +222,11 @@ fn expand_default_dir() -> PathBuf {
     base.join("Questa")
 }
 
+/// Electron names the data folder after "name" in apps/desktop/package.json, not after the product
+const USER_DATA_DIR: &str = r"@khatma\desktop";
+
 fn expand_appdata_dir() -> Option<PathBuf> {
-    std::env::var("APPDATA").ok().map(|b| PathBuf::from(b).join("Questa"))
+    std::env::var("APPDATA").ok().map(|b| PathBuf::from(b).join(USER_DATA_DIR))
 }
 
 fn norm_win_path(p: &Path) -> String {
@@ -290,7 +293,7 @@ fn is_safe_questa_install_dir(dir: &Path) -> bool {
     if norm.len() <= 3 {
         return false;
     }
-    // Never touch user data (%APPDATA%\Questa) or system/profile roots
+    // Never touch user data or system/profile roots
     if let Some(appdata) = expand_appdata_dir() {
         if is_overlapping_appdata_dir(dir, &appdata) {
             return false;
@@ -522,12 +525,7 @@ fn cleanup_user_data_for_clean_install(appdata_questa: &Path) -> Result<(), Stri
     if norm.len() <= 3 {
         return Err("Refusing to remove drive root during clean install".to_string());
     }
-    let dir_name = appdata_questa
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(|s| s.to_lowercase())
-        .unwrap_or_default();
-    if dir_name != "questa" {
+    if !appdata_questa.ends_with(USER_DATA_DIR) {
         return Err(format!(
             "Refusing to wipe non-Questa directory during clean install: {}",
             appdata_questa.display()
@@ -870,9 +868,9 @@ fn start_install(app: AppHandle, state: State<'_, InstallerState>, options: Inst
         if let Some(ad) = expand_appdata_dir() {
             if is_overlapping_appdata_dir(&dest, &ad) {
                 let msg = if options.language == "ar" {
-                    "لا يمكن التثبيت داخل مجلد بيانات المستخدم (%APPDATA%\\Questa) — اختر مجلداً آخر لحماية قاعدة بياناتك."
+                    "لا يمكن التثبيت داخل مجلد بيانات البرنامج — اختر مجلداً آخر لحماية قاعدة بياناتك."
                 } else {
-                    "Cannot install inside the user data folder (%APPDATA%\\Questa) — please choose a different install folder."
+                    "Cannot install inside the folder that holds your Questa data — please choose a different install folder."
                 };
                 emit_err(msg.to_string());
                 return;
@@ -1506,6 +1504,9 @@ mod tests {
         let pkg_raw = fs::read_to_string(Path::new("../../apps/desktop/package.json")).unwrap();
         let pkg: serde_json::Value = serde_json::from_str(&pkg_raw).unwrap();
         assert_eq!(TARGET_VERSION, pkg["version"].as_str().unwrap());
+        // A new name would move the user data and leave "Clean Install" pointing at the old folder
+        assert_eq!(USER_DATA_DIR.replace('\\', "/"), pkg["name"].as_str().unwrap());
+        assert!(pkg["productName"].is_null());
     }
 
     #[test]
@@ -1536,8 +1537,8 @@ mod tests {
     #[test]
     fn clean_install_removes_only_named_questa_user_data_dir() {
         let root = temp_test_dir("clean_userdata");
-        let questa_appdata = root.join("Questa");
-        let other_dir = root.join("OtherApp");
+        let questa_appdata = root.join(USER_DATA_DIR);
+        let other_dir = root.join("Questa");
         fs::create_dir_all(&questa_appdata).unwrap();
         fs::write(questa_appdata.join("questa.db"), b"db").unwrap();
         fs::create_dir_all(&other_dir).unwrap();
@@ -1558,11 +1559,11 @@ mod tests {
         assert!(script.contains(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Questa"));
         assert!(script.contains(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"));
         assert!(script.contains("Questa.lnk"));
-        assert!(!script.contains("APPDATA%\\Questa"));
+        assert!(!script.contains("APPDATA%\\Questa") && !script.contains("@khatma"));
     }
 
     #[test]
-    fn rejects_appdata_questa_and_subdirs_as_dest_dir() {
+    fn rejects_appdata_and_subdirs_as_dest_dir() {
         let appdata = Path::new(r"C:\Users\Demo\AppData\Roaming\Questa");
         assert!(is_overlapping_appdata_dir(appdata, appdata));
         assert!(is_overlapping_appdata_dir(
