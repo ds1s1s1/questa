@@ -223,7 +223,7 @@ export const QuestaSelect: React.FC<Props> = ({
                   <div className="min-w-0 flex-1">
                     <p className="truncate">{opt.label}</p>
                     {opt.description && (
-                      <p className="truncate text-[10px] opacity-65">{opt.description}</p>
+                      <p className="truncate text-[10px] opacity-65" dir="auto">{opt.description}</p>
                     )}
                   </div>
                   {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}

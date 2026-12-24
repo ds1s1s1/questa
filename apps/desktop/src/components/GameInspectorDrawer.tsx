@@ -145,7 +145,7 @@ export const GameInspectorDrawer: React.FC<Props> = ({
                   className="aspect-[2/3] w-24 shrink-0 rounded-2xl shadow-lg"
                 />
                 <div className="min-w-0 flex-1 space-y-1.5">
-                  <h4 className="text-lg font-black text-white">{game.title}</h4>
+                  <h4 className="text-lg font-black text-white" dir="auto">{game.title}</h4>
                   <p
                     className="text-xs font-bold tabular-nums"
                     style={{ color: 'var(--khatma-accent)' }}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { motion } from 'motion/react';
 import {
   Compass,
@@ -46,6 +46,13 @@ interface Props {
   onOpenSettings: () => void;
 }
 
+// A small or heavily scaled screen gives the page the room and keeps the icons
+const narrowWindow = window.matchMedia('(max-width: 1023px)');
+const watchNarrow = (onChange: () => void) => {
+  narrowWindow.addEventListener('change', onChange);
+  return () => narrowWindow.removeEventListener('change', onChange);
+};
+
 export const Sidebar: React.FC<Props> = React.memo(({
   activeTab,
   onSelectTab,
@@ -61,7 +68,9 @@ export const Sidebar: React.FC<Props> = React.memo(({
   onSyncApi,
   onOpenSettings,
 }) => {
-  const [collapsed, setCollapsed] = useState(false);
+  const [folded, setFolded] = useState(false);
+  const narrow = useSyncExternalStore(watchNarrow, () => narrowWindow.matches);
+  const collapsed = folded || narrow;
 
   const stats = computeProfileStats(games, sessions);
   const nowPlaying = schedule[0];
@@ -117,8 +126,8 @@ export const Sidebar: React.FC<Props> = React.memo(({
 
   return (
     <aside
-      className={`flex shrink-0 flex-col justify-between gap-4 border-white/[0.07] bg-[var(--khatma-surface)]/95 p-3 transition-[width] duration-200 lg:border-l ${
-        collapsed ? 'w-full lg:w-[76px]' : 'w-full lg:w-64'
+      className={`sticky top-10 flex h-[calc(100vh-40px)] shrink-0 flex-col justify-between gap-4 overflow-x-hidden overflow-y-auto border-e border-white/[0.07] bg-[var(--khatma-surface)]/95 p-3 transition-[width] duration-200 ${
+        collapsed ? 'w-[76px]' : 'w-64'
       }`}
     >
       <div className="space-y-4">
@@ -130,7 +139,7 @@ export const Sidebar: React.FC<Props> = React.memo(({
           )}
           <button
             type="button"
-            onClick={() => setCollapsed((v) => !v)}
+            onClick={() => setFolded((v) => !v)}
             aria-label={isArabic ? 'طي الشريط الجانبي' : 'Toggle sidebar'}
             title={isArabic ? 'طي / توسيع الشريط الجانبي' : 'Collapse / Expand sidebar'}
             className="hidden rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white lg:inline-flex"
@@ -270,7 +279,7 @@ export const Sidebar: React.FC<Props> = React.memo(({
                     />
                     {isArabic ? 'تحت اللعب الآن' : 'Now Playing'}
                   </span>
-                  <p className="truncate text-xs font-extrabold text-white">
+                  <p className="truncate text-xs font-extrabold text-white" dir="auto">
                     {nowPlaying.game.title}
                   </p>
                   <p className="text-[10px] text-slate-400 tabular-nums">

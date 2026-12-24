@@ -256,7 +256,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                       <span className="text-[11px] font-bold text-slate-400 tabular-nums">
                         {isAr ? `متبقي في الفرز: ${triageDeck.length} لعبة` : `Left to sort: ${triageDeck.length}`}
                       </span>
-                      <h3 className="mt-1 text-2xl font-black text-white">
+                      <h3 className="mt-1 text-2xl font-black text-white" dir="auto">
                         {activeTriageCard.title}
                       </h3>
                       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-300 tabular-nums">
@@ -368,7 +368,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                         className="aspect-[2/3] w-9 shrink-0 rounded-lg"
                       />
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-white">{g.title}</p>
+                        <p className="truncate text-sm font-bold text-white" dir="auto">{g.title}</p>
                         <p className="text-xs text-emerald-300 tabular-nums">
                           {pct}% • {hoursLeft(g)}
                         </p>
@@ -410,7 +410,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                       className="aspect-[2/3] w-9 shrink-0 rounded-lg"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-white">{g.title}</p>
+                      <p className="truncate text-sm font-bold text-white" dir="auto">{g.title}</p>
                       <p className="text-xs text-slate-400 tabular-nums">
                         {isAr ? 'لم تلعبها بعد' : 'Not played yet'} • {hoursLeft(g)}
                       </p>
@@ -541,7 +541,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                     >
                       {isAr ? 'اختيار العجلة الفائز:' : 'The wheel picked:'}
                     </span>
-                    <h3 className="text-xl font-black text-white">{roulettePick.title}</h3>
+                    <h3 className="text-xl font-black text-white" dir="auto">{roulettePick.title}</h3>
                     <p className="text-xs text-slate-300 tabular-nums">
                       {hoursLeft(roulettePick)}
                     </p>
@@ -641,7 +641,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                       >
                         {isAr ? 'اضغط للفوز' : 'Click to win'}
                       </span>
-                      <h3 className="mt-1 text-base font-black text-white">{candidate.title}</h3>
+                      <h3 className="mt-1 text-base font-black text-white" dir="auto">{candidate.title}</h3>
                       <p className="mt-1 text-xs text-slate-400 tabular-nums">
                         {hoursLeft(candidate)}
                       </p>
@@ -668,7 +668,7 @@ export const DiscoveryHub: React.FC<Props> = ({
               <Trophy className="h-7 w-7 text-amber-400" />
               <div>
                 <p className="text-xs text-amber-300">{isAr ? 'بطل البطولة — المركز الأول:' : 'Tournament winner:'}</p>
-                <p className="text-lg font-black text-white">{tournament.winner.title}</p>
+                <p className="text-lg font-black text-white" dir="auto">{tournament.winner.title}</p>
               </div>
             </div>
             <button

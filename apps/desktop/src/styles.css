@@ -50,9 +50,9 @@
 }
 
 [data-theme="crimson-forge"] {
-  --khatma-accent: #f43f5e;
+  --khatma-accent: #f7556f;
   --khatma-accent-soft: rgba(244, 63, 94, 0.16);
-  --khatma-accent-fg: #fff1f2;
+  --khatma-accent-fg: #18060a;
   --khatma-bg: #0c090b;
   --khatma-surface: #161114;
   --khatma-card: #20181d;
@@ -96,6 +96,18 @@ body,
   font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
 }
 
+/* Game titles, names and notes can be Arabic or English in either layout. dir="auto" keeps the start of
+   the text visible when it is cut; the alignment still follows the layout around it. */
+@layer base {
+  [dir='auto'] {
+    text-align: -webkit-match-parent;
+  }
+  .questa-profile-root [dir='ltr'] p {
+    unicode-bidi: plaintext;
+    text-align: -webkit-match-parent;
+  }
+}
+
 .font-display {
   font-family: 'Space Grotesk', 'IBM Plex Sans Arabic', system-ui, sans-serif;
 }
@@ -127,32 +139,79 @@ body,
   box-shadow: 0 12px 30px -20px rgba(15, 23, 42, 0.18);
 }
 
-/* Paper Light text & surface readability adjustments */
-[data-theme="paper-light"] .text-white {
-  color: #0f172a;
-}
-[data-theme="paper-light"] .text-slate-100,
-[data-theme="paper-light"] .text-slate-200 {
-  color: #1e293b;
-}
-[data-theme="paper-light"] .text-slate-300,
-[data-theme="paper-light"] .text-slate-400 {
-  color: #475569;
-}
-[data-theme="paper-light"] .bg-black\/45,
-[data-theme="paper-light"] .bg-black\/35,
-[data-theme="paper-light"] .bg-black\/40,
-[data-theme="paper-light"] .bg-\[\#0b0d14\],
-[data-theme="paper-light"] .bg-\[\#0c0e15\]\/95,
-[data-theme="paper-light"] .bg-\[\#0a0b0f\],
-[data-theme="paper-light"] .bg-\[\#0a0b0f\]\/95 {
-  background-color: rgba(241, 245, 249, 0.92);
-}
-[data-theme="paper-light"] .border-white\/10,
-[data-theme="paper-light"] .border-white\/\[0\.06\],
-[data-theme="paper-light"] .border-white\/\[0\.07\],
-[data-theme="paper-light"] .border-white\/\[0\.08\] {
-  border-color: rgba(15, 23, 42, 0.1);
+/* Paper Light: the interface classes are written for dark surfaces, so remap them.
+   Covers, the main card and the Steam-style profile stay dark in every theme: .on-dark keeps their light text. */
+[data-theme="paper-light"] {
+  .on-dark {
+    --khatma-accent: #2dd4bf;
+    --khatma-accent-soft: rgba(45, 212, 191, 0.16);
+    --khatma-accent-fg: #04201d;
+    --khatma-bg: #090a0e;
+    --khatma-surface: #11131a;
+    --khatma-card: #181b24;
+    --khatma-border: rgba(255, 255, 255, 0.075);
+    --khatma-border-strong: rgba(255, 255, 255, 0.16);
+    --khatma-text: #f3f4f8;
+    --khatma-muted: #949bb0;
+    --khatma-glass: rgb(17, 19, 26);
+    --khatma-input-bg: #0b0d13;
+    color: var(--khatma-text);
+  }
+
+  :is(.text-white, .hover\:text-white:hover):not(.on-dark, .on-dark *) {
+    color: #0f172a;
+  }
+  :is(.text-slate-100, .text-slate-200, .hover\:text-slate-200:hover):not(.on-dark, .on-dark *) {
+    color: #1e293b;
+  }
+  :is(.text-slate-300, .text-slate-400):not(.on-dark, .on-dark *) {
+    color: #475569;
+  }
+  :is(.text-amber-100, .text-amber-100\/90, .text-amber-200, .text-amber-300, .text-amber-400, .hover\:text-amber-300:hover):not(.on-dark, .on-dark *) {
+    color: #92400e;
+  }
+  :is(.text-orange-300, .text-orange-400):not(.on-dark, .on-dark *) {
+    color: #9a3412;
+  }
+  :is(.text-emerald-100, .text-emerald-300, .text-emerald-400):not(.on-dark, .on-dark *) {
+    color: #065f46;
+  }
+  :is(.text-cyan-200, .text-cyan-300, .text-cyan-400, .text-sky-200, .text-sky-300, .text-sky-400):not(.on-dark, .on-dark *) {
+    color: #155e75;
+  }
+  :is(.text-rose-200, .text-rose-300, .text-rose-400, .hover\:text-rose-200:hover, .hover\:text-rose-300:hover):not(.on-dark, .on-dark *) {
+    color: #9f1239;
+  }
+  .text-purple-300:not(.on-dark, .on-dark *) {
+    color: #6b21a8;
+  }
+
+  :is(.bg-black\/25, .bg-black\/30, .bg-black\/35, .bg-black\/40, .bg-black\/45, .bg-black\/50, .bg-slate-950, .bg-\[\#0b0d14\], .bg-\[\#0c0e15\], .bg-\[\#0a0b0f\], .bg-\[\#07080c\]\/90, .bg-\[\#12151f\]):not(.on-dark, .on-dark *) {
+    background-color: rgba(241, 245, 249, 0.92);
+  }
+  :is(.bg-white\/\[0\.03\], .bg-white\/\[0\.04\], .bg-white\/\[0\.05\], .bg-white\/\[0\.06\], .bg-white\/\[0\.07\], .bg-white\/\[0\.08\], .bg-white\/10, .bg-white\/15):not(.on-dark, .on-dark *) {
+    background-color: rgba(15, 23, 42, 0.05);
+  }
+  :is(.hover\:bg-white\/10, .hover\:bg-white\/20, .hover\:bg-white\/\[0\.05\], .hover\:bg-white\/\[0\.06\], .hover\:bg-white\/\[0\.09\], .hover\:bg-white\/\[0\.1\], .hover\:bg-white\/\[0\.14\]):hover:not(.on-dark, .on-dark *) {
+    background-color: rgba(15, 23, 42, 0.1);
+  }
+  :is(.border-white\/10, .border-white\/15, .border-white\/\[0\.06\], .border-white\/\[0\.07\], .border-white\/\[0\.08\], .border-slate-800):not(.on-dark, .on-dark *) {
+    border-color: rgba(15, 23, 42, 0.12);
+  }
+
+  /* Year of play: on paper the busiest days are the darkest */
+  :is(.bg-slate-800, .bg-slate-800\/70):not(.on-dark *) {
+    background-color: #dbe2ea;
+  }
+  .bg-cyan-950 {
+    background-color: #a5e3f0;
+  }
+  .bg-cyan-800 {
+    background-color: #38b2cc;
+  }
+  .bg-cyan-500 {
+    background-color: #0e7490;
+  }
 }
 
 /* QuestaSelect themed portal styles */
@@ -183,10 +242,16 @@ body,
 
 /* Tactile composite-only pointer feedback & accessible focus system */
 button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--khatma-accent);
   outline-offset: 2px;
+}
+/* A dialog takes focus when it opens; only its controls need a ring */
+[role='dialog']:focus-visible {
+  outline: none;
 }
 
 .pressable {

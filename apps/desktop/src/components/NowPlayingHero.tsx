@@ -226,7 +226,7 @@ export const NowPlayingHero: React.FC<Props> = ({
 
   return (
     <section className="space-y-4">
-      <div className="khatma-glass relative overflow-hidden rounded-3xl">
+      <div className="on-dark khatma-glass relative overflow-hidden rounded-3xl">
         {backdropUrl && (
           <img
             key={backdropUrl}
@@ -240,8 +240,7 @@ export const NowPlayingHero: React.FC<Props> = ({
         <div
           className="pointer-events-none absolute inset-0"
           style={{
-            background:
-              'linear-gradient(105deg, var(--khatma-bg) 18%, rgba(9,10,14,0.82) 58%, rgba(9,10,14,0.45) 100%)',
+            background: `linear-gradient(${isAr ? 255 : 105}deg, var(--khatma-bg) 18%, rgba(9,10,14,0.82) 58%, rgba(9,10,14,0.45) 100%)`,
           }}
         />
 
@@ -312,7 +311,7 @@ export const NowPlayingHero: React.FC<Props> = ({
                 )}
               </div>
 
-              <h1 className="text-2xl font-black tracking-tight text-white md:text-4xl">
+              <h1 className="text-2xl font-black tracking-tight text-white md:text-4xl" dir="auto">
                 {game.title}
               </h1>
 
@@ -412,7 +411,7 @@ export const NowPlayingHero: React.FC<Props> = ({
                       : 'Where did you leave off? Write a quick note for next session...'
                   }
                   ariaLabel={isAr ? 'مفكرة وين وقفت' : 'Where I left off note'}
-                  className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                  className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none"
                 />
               </div>
             </div>
@@ -579,8 +578,8 @@ export const NowPlayingHero: React.FC<Props> = ({
                       />
                     )}
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-bold text-slate-100">{ach.displayName}</p>
-                      <p className="truncate text-[11px] text-slate-400">{ach.description}</p>
+                      <p className="truncate text-xs font-bold text-slate-100" dir="auto">{ach.displayName}</p>
+                      <p className="truncate text-[11px] text-slate-400" dir="auto">{ach.description}</p>
                     </div>
                   </div>
                 ))}
@@ -611,9 +610,9 @@ export const NowPlayingHero: React.FC<Props> = ({
               >
                 {isAr ? 'اللعبة الجانبية الموازية' : 'Side Slot'}
               </span>
-              <h3 className="text-sm font-bold text-white">{sideSlotGame.title}</h3>
+              <h3 className="text-sm font-bold text-white" dir="auto">{sideSlotGame.title}</h3>
               {sideSlotGame.whereLeftOff && (
-                <p className="text-xs text-slate-400">{sideSlotGame.whereLeftOff}</p>
+                <p className="text-xs text-slate-400" dir="auto">{sideSlotGame.whereLeftOff}</p>
               )}
             </div>
           </div>

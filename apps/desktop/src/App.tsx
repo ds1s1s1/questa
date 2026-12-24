@@ -396,6 +396,10 @@ export const App: React.FC = () => {
   useEffect(() => setAchievements([]), [nowPlayingAppId]);
   const sideSlotGame = useMemo(() => games.find((g) => g.status === 'side'), [games]);
   const isArabic = settings.language === 'ar';
+  const shownProfile =
+    !isArabic && profile.displayName === DEFAULT_PROFILE.displayName
+      ? { ...profile, displayName: 'Player One' }
+      : profile;
   const todayBudgetHours = useMemo(
     () => getDailyHours(new Date().getDay(), settings.budget),
     [settings.budget, today]
@@ -696,7 +700,7 @@ export const App: React.FC = () => {
           </button>
 
           {/* 5 Curated Theme Quick-Switcher */}
-          <div className="hidden items-center gap-1 rounded-lg border border-white/[0.07] bg-black/30 px-2 py-1 sm:flex">
+          <div className="hidden items-center rounded-lg border border-white/[0.07] bg-black/30 px-1 py-0.5 sm:flex">
             {QUESTA_THEMES.map((t) => (
               <button
                 key={t.id}
@@ -704,13 +708,18 @@ export const App: React.FC = () => {
                 title={isArabic ? t.nameAr : t.nameEn}
                 aria-label={isArabic ? t.nameAr : t.nameEn}
                 onClick={() => void handleSelectTheme(t.id)}
-                className={`h-3 w-3 rounded-full transition-transform ${
-                  (settings.theme ?? 'obsidian-gold') === t.id
-                    ? 'scale-125 ring-2 ring-white'
-                    : 'opacity-70 hover:opacity-100'
-                }`}
-                style={{ backgroundColor: t.accent }}
-              />
+                aria-pressed={(settings.theme ?? 'obsidian-gold') === t.id}
+                className="grid h-5 w-5 place-items-center"
+              >
+                <span
+                  className={`h-3 w-3 rounded-full transition-transform ${
+                    (settings.theme ?? 'obsidian-gold') === t.id
+                      ? 'scale-125 ring-2 ring-[var(--khatma-text)]'
+                      : 'opacity-70 hover:opacity-100'
+                  }`}
+                  style={{ backgroundColor: t.accent }}
+                />
+              </button>
             ))}
           </div>
 
@@ -744,7 +753,7 @@ export const App: React.FC = () => {
       </header>
 
       {/* Main Shell: Sidebar + Animated Content Viewport */}
-      <div className="flex flex-1 flex-col lg:flex-row">
+      <div className="flex flex-1">
         {!settings.zenMode && (
           <Sidebar
             activeTab={tab}
@@ -764,7 +773,7 @@ export const App: React.FC = () => {
         )}
 
         <main
-          className={`flex-1 overflow-y-auto ${
+          className={`min-w-0 flex-1 overflow-y-auto ${
             tab === 'social' ? 'p-0' : 'px-4 py-6 lg:px-7'
           }`}
         >
@@ -1059,7 +1068,7 @@ export const App: React.FC = () => {
 
                 {tab === 'social' && (
                   <ProfileAndFriends
-                    profile={{ ...profile, steamId: settings.steamId || profile.steamId }}
+                    profile={{ ...shownProfile, steamId: settings.steamId || profile.steamId }}
                     games={games}
                     sessions={sessions}
                     friends={friends}
@@ -1324,7 +1333,7 @@ export const App: React.FC = () => {
       <Suspense fallback={null}>
         <CompletionCardModal
           target={cardTarget}
-          profile={profile}
+          profile={shownProfile}
           games={games}
           sessions={sessions}
           language={settings.language}
@@ -1377,7 +1386,7 @@ export const App: React.FC = () => {
 
         <OnboardingWizard
         open={onboardingOpen}
-        profile={profile}
+        profile={shownProfile}
         settings={settings}
         secrets={secrets}
         onOpenExternal={openExternal}

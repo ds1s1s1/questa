@@ -180,7 +180,7 @@ export const HallOfFame: React.FC<Props> = ({
                 <div className="flex flex-1 flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-sm font-black text-white">{game.title}</h4>
+                      <h4 className="text-sm font-black text-white" dir="auto">{game.title}</h4>
                       {game.rating && (
                         <span className="rounded-lg bg-amber-400/15 px-2 py-0.5 text-xs font-black text-amber-300">
                           {game.rating}/10

@@ -298,7 +298,7 @@ export const LibraryView: React.FC<Props> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={isAr ? 'ابحث في مكتبتك...' : 'Search library...'}
-                className="w-40 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                className="w-40 bg-transparent text-xs text-white placeholder:text-slate-400 focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -449,7 +449,7 @@ export const LibraryView: React.FC<Props> = ({
                 }`}
               >
                 {/* Clean Poster Artwork — zero duplicate time pills */}
-                <div className="relative aspect-[2/3] w-full overflow-hidden bg-[#0b0d14]">
+                <div className="on-dark relative aspect-[2/3] w-full overflow-hidden bg-[#0b0d14]">
                   <button
                     type="button"
                     onClick={() => onInspectGame(game)}
@@ -541,7 +541,7 @@ export const LibraryView: React.FC<Props> = ({
                     onClick={() => onInspectGame(game)}
                     className="space-y-1 text-start"
                   >
-                    <h3 className="truncate text-sm font-bold text-white">{game.title}</h3>
+                    <h3 className="truncate text-sm font-bold text-white" dir="auto">{game.title}</h3>
                     <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400 tabular-nums">
                       <span className={near ? 'font-bold text-emerald-400' : 'text-slate-300'}>
                         {isCompleted
@@ -556,13 +556,13 @@ export const LibraryView: React.FC<Props> = ({
                               ? `باقي ~${rem} س`
                               : `~${rem}h left`}
                         {isEst && !isCompleted && (
-                          <span className="ms-1 text-[9px] text-slate-500">
+                          <span className="ms-1 text-[9px] text-slate-400">
                             {isAr ? 'تقديري' : 'Est.'}
                           </span>
                         )}
                       </span>
                       {played > 0 && (
-                        <span className="text-[10px] text-slate-500">
+                        <span className="text-[10px] text-slate-400">
                           {played} {isAr ? 'س لعب' : 'h played'}
                         </span>
                       )}

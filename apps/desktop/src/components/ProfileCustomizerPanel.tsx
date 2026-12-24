@@ -169,7 +169,7 @@ const SortableModuleRow: React.FC<{
             {...attributes}
             {...listeners}
             aria-label={isAr ? 'سحب للترتيب' : 'Drag to reorder'}
-            className="cursor-grab rounded p-1 text-slate-500 hover:bg-white/10 hover:text-white active:cursor-grabbing"
+            className="cursor-grab rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white active:cursor-grabbing"
           >
             <GripVertical className="h-3.5 w-3.5" />
           </button>
@@ -180,7 +180,7 @@ const SortableModuleRow: React.FC<{
             className="min-w-0 flex-1 text-start"
           >
             <p className="truncate text-[11px] font-bold text-slate-100">{label}</p>
-            <p className="text-[9px] text-slate-500">
+            <p className="text-[9px] text-slate-400">
               {meta.group === 'steam' ? 'Steam' : 'Questa'}
               {hasExtraOptions ? (isAr ? ' • اضغط للتخصيص' : ' • click to edit') : ''}
             </p>
@@ -203,7 +203,7 @@ const SortableModuleRow: React.FC<{
             className={`rounded-lg p-1.5 transition-colors ${
               mod.enabled
                 ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
-                : 'bg-white/[0.05] text-slate-500 hover:text-slate-200'
+                : 'bg-white/[0.05] text-slate-400 hover:text-slate-200'
             }`}
           >
             {mod.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
@@ -214,7 +214,7 @@ const SortableModuleRow: React.FC<{
               type="button"
               onClick={onRemove}
               aria-label={isAr ? 'حذف القسم' : 'Remove module'}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-300"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>

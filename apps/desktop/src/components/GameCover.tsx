@@ -70,13 +70,13 @@ export const GameCover: React.FC<Props> = React.memo(({
       .join('');
     return (
       <div
-        className={`relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#1b1f2c] via-[#131620] to-[#0b0d13] p-2 text-center ${className}`}
+        className={`on-dark relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#1b1f2c] via-[#131620] to-[#0b0d13] p-2 text-center ${className}`}
         aria-label={alt}
       >
         <span className="font-display text-lg font-black tracking-tight text-white/30">
           {initials || 'Q'}
         </span>
-        <span className="mt-1 line-clamp-2 text-[9px] font-semibold leading-tight text-slate-400">
+        <span className="mt-1 line-clamp-2 text-[9px] font-semibold leading-tight text-slate-400" dir="auto">
           {alt}
         </span>
       </div>

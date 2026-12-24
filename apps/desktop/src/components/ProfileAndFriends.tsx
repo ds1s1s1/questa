@@ -154,7 +154,7 @@ const SteamShowcaseBlock: React.FC<{
             borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
           }}
         >
-          <h3 className="text-xs font-extrabold tracking-wide text-slate-100 drop-shadow">
+          <h3 className="text-xs font-extrabold tracking-wide text-slate-100 drop-shadow" dir="auto">
             {showcase.title}
           </h3>
           {showcase.reviewHours && (
@@ -175,7 +175,7 @@ const SteamShowcaseBlock: React.FC<{
               className="h-20 w-44 shrink-0 rounded-lg"
             />
             <div className="min-w-0 flex-1 space-y-2">
-              <p className="truncate text-base font-black text-white drop-shadow">
+              <p className="truncate text-base font-black text-white drop-shadow" dir="auto">
                 {showcase.items[0].title}
               </p>
               {showcase.stats.length > 0 && (
@@ -227,7 +227,7 @@ const SteamShowcaseBlock: React.FC<{
                     </span>
                   )}
                   {showcase.items[0]?.title && (
-                    <span className="truncate text-sm font-black text-white drop-shadow">
+                    <span className="truncate text-sm font-black text-white drop-shadow" dir="auto">
                       {showcase.items[0].title}
                     </span>
                   )}
@@ -371,7 +371,7 @@ const SteamShowcaseBlock: React.FC<{
                     />
                   )}
                   {!isIconTile && item.title && (
-                    <p className="truncate px-2 py-1 text-[10px] font-semibold text-slate-200">
+                    <p className="truncate px-2 py-1 text-[10px] font-semibold text-slate-200" dir="auto">
                       {item.title}
                     </p>
                   )}
@@ -810,7 +810,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                             className="h-11 w-24 shrink-0 rounded"
                           />
                           <div className="min-w-0">
-                            <p className="truncate font-bold text-white">{rg.name}</p>
+                            <p className="truncate font-bold text-white" dir="auto">{rg.name}</p>
                             <p
                               dir={isAr ? 'rtl' : 'ltr'}
                               className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300 tabular-nums"
@@ -821,7 +821,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                               </span>
                               {formattedLastPlayed && (
                                 <>
-                                  <span className="text-slate-500">·</span>
+                                  <span className="text-slate-400">·</span>
                                   <span>
                                     {isAr ? 'آخر لعب' : 'last played'}{' '}
                                     <bdi>{formattedLastPlayed}</bdi>
@@ -896,7 +896,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                 <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: cfg.accentColor }}>
                   {isAr ? 'ألعبها الآن في كويستا' : 'Now Playing in Questa'}
                 </p>
-                <p className="truncate text-sm font-black text-white">{top.game.title}</p>
+                <p className="truncate text-sm font-black text-white" dir="auto">{top.game.title}</p>
                 <p className="text-[11px] text-slate-300 tabular-nums">
                   {top.progressPercent}% • ~{top.remainingHours}h {isAr ? 'متبقي' : 'left'} •{' '}
                   {formatDisplayDate(top.projectedEndDate, language)}
@@ -926,7 +926,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                   <span className="font-display font-black tabular-nums" style={{ color: cfg.accentColor }}>
                     #{entry.rank}
                   </span>
-                  <span className="truncate font-bold text-white">{entry.game.title}</span>
+                  <span className="truncate font-bold text-white" dir="auto">{entry.game.title}</span>
                 </div>
                 <span className="shrink-0 text-[11px] text-slate-300 tabular-nums">
                   ~{getRemainingHours(entry.game, defaultStyle)}h • {formatDisplayDate(entry.projectedEndDate, language)}
@@ -952,7 +952,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
               {completedGames.slice(0, 6).map((g) => (
                 <div key={g.id} className="overflow-hidden rounded-lg border border-white/10 bg-black/30">
                   <GameCover appId={g.appId} src={g.coverUrl} alt={g.title} className="aspect-[2/3] w-full" />
-                  <p className="truncate px-1.5 py-1 text-[10px] font-bold text-white">{g.title}</p>
+                  <p className="truncate px-1.5 py-1 text-[10px] font-bold text-white" dir="auto">{g.title}</p>
                 </div>
               ))}
             </div>
@@ -992,7 +992,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
             {topRatedGames.map((g) => (
               <div key={g.id} className="overflow-hidden rounded-lg border border-white/10 bg-black/30">
                 <GameCover appId={g.appId} src={g.coverUrl} alt={g.title} variant="header" className="aspect-[16/9] w-full" />
-                <p className="truncate px-2 py-1 text-[11px] font-bold text-white">{g.title}</p>
+                <p className="truncate px-2 py-1 text-[11px] font-bold text-white" dir="auto">{g.title}</p>
               </div>
             ))}
           </div>
@@ -1003,7 +1003,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
     if (mod.type === 'questa_custom_text') {
       return (
         <div key={mod.id} className="overflow-hidden p-4" style={showcaseStyle}>
-          {mod.title && <h3 className="mb-2 text-xs font-extrabold text-white">{mod.title}</h3>}
+          {mod.title && <h3 className="mb-2 text-xs font-extrabold text-white" dir="auto">{mod.title}</h3>}
           <p className="whitespace-pre-line text-xs leading-relaxed text-slate-200">
             {mod.customText || (isAr ? 'اضغط على «تخصيص البروفايل» ← التخطيط لتعديل هذا النص.' : 'Edit this text inside the Customization Studio.')}
           </p>
@@ -1109,7 +1109,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 text-slate-200">
                 <Gamepad2 className="h-3.5 w-3.5" style={{ color: cfg.accentColor }} />
-                Games
+                {isAr ? 'الألعاب' : 'Games'}
               </span>
               <span className="font-display text-sm font-black text-white tabular-nums">
                 {mirror.sidebarCounts.games ?? mirror.ownedGamesCount}
@@ -1121,7 +1121,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 text-slate-300">
                 <Camera className="h-3.5 w-3.5 text-slate-400" />
-                Screenshots
+                {isAr ? 'لقطات الشاشة' : 'Screenshots'}
               </span>
               <span className="font-display text-sm font-black text-white tabular-nums">
                 {mirror.sidebarCounts.screenshots ?? screenshotsCount}
@@ -1170,7 +1170,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
         {cfg.sidebarItems.groups && mirror.topGroups.length > 0 && (
           <div className="space-y-2 border-t border-white/[0.08] pt-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-200">Groups</span>
+              <span className="font-bold text-slate-200">{isAr ? 'المجموعات' : 'Groups'}</span>
               <span className="font-display font-black text-white tabular-nums">
                 {mirror.sidebarCounts.groups ?? mirror.topGroups.length}
               </span>
@@ -1187,7 +1187,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                   />
                 )}
                 <div className="min-w-0">
-                  <p className="truncate font-bold text-slate-100">{g.name}</p>
+                  <p className="truncate font-bold text-slate-100" dir="auto">{g.name}</p>
                   {g.members && <p className="text-[10px] text-slate-400">{g.members}</p>}
                 </div>
               </div>
@@ -1201,7 +1201,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-bold text-slate-200">
                 <Users className="h-3.5 w-3.5" style={{ color: cfg.accentColor }} />
-                Friends
+                {isAr ? 'الأصدقاء' : 'Friends'}
               </span>
               <span className="font-display text-sm font-black text-white tabular-nums">
                 {mirror.sidebarCounts.friends ?? mirror.friendsCount}
@@ -1257,7 +1257,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="truncate font-bold text-slate-100">{tf.name}</p>
+                          <p className="truncate font-bold text-slate-100" dir="auto">{tf.name}</p>
                           <p className="truncate text-[10px] text-slate-400">
                             {loadingFriendId === tf.steamId
                               ? isAr
@@ -1298,7 +1298,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
 
   return (
     <section
-      className="questa-profile-root relative min-h-[calc(100vh-40px)] w-full overflow-x-clip"
+      className="questa-profile-root on-dark relative min-h-[calc(100vh-40px)] w-full overflow-x-clip"
       style={{
         backgroundColor: cfg.backgroundColor,
         color: cfg.textColor,
@@ -1529,7 +1529,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                 {/* Name + Country + Optional Real/Custom Bio + Optional Mood Bubble */}
                 <div className="space-y-2 pt-1 [text-shadow:0_1px_8px_rgba(0,0,0,0.85)]">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <h1 className="questa-profile-name font-display text-2xl font-black text-white">
+                    <h1 className="questa-profile-name font-display text-2xl font-black text-white" dir="auto">
                       {mirror.displayName}
                     </h1>
                     {mirror.realName && (
@@ -1566,7 +1566,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                 <div className="flex w-full flex-col gap-2.5 sm:w-[268px] [text-shadow:0_1px_6px_rgba(0,0,0,0.85)]">
                   {cfg.showLevelRing && (
                     <div className="flex items-center gap-3 px-1">
-                      <span className="text-base font-medium text-slate-100">Level</span>
+                      <span className="text-base font-medium text-slate-100">{isAr ? 'المستوى' : 'Level'}</span>
                       <div
                         className={`flex h-9 w-9 items-center justify-center font-display text-sm font-black text-white tabular-nums ${
                           levelMeta.isHex ? 'rounded-lg rotate-3' : 'rounded-full'
@@ -1600,7 +1600,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                           />
                         )}
                         <div className="min-w-0 text-xs">
-                          <p className="truncate font-bold text-white">{mirror.featuredBadge.title}</p>
+                          <p className="truncate font-bold text-white" dir="auto">{mirror.featuredBadge.title}</p>
                           {mirror.featuredBadge.xp && (
                             <p className="text-[11px] text-slate-300 tabular-nums">
                               {mirror.featuredBadge.xp}
@@ -1788,7 +1788,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                           {fr.displayName.slice(0, 1)}
                         </div>
                         <div>
-                          <p className="text-sm font-bold text-white">{fr.displayName}</p>
+                          <p className="text-sm font-bold text-white" dir="auto">{fr.displayName}</p>
                           <p className="text-xs text-slate-400">
                             {fr.nowPlayingTitle
                               ? `${isAr ? 'يلعب الآن:' : 'Playing:'} ${fr.nowPlayingTitle}`

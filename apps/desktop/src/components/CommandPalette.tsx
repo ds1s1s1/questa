@@ -155,7 +155,8 @@ export const CommandPalette: React.FC<Props> = ({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={isAr ? 'ابحث عن لعبة أو أمر أو ثيم... (Ctrl+K)' : 'Search for a game, command or theme... (Ctrl+K)'}
-                className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-400"
+                style={{ outline: 'none' }}
               />
               <button
                 type="button"
@@ -195,7 +196,7 @@ export const CommandPalette: React.FC<Props> = ({
                             className="aspect-[2/3] w-7 rounded"
                           />
                           <div>
-                            <p className="text-xs font-bold text-white">{g.title}</p>
+                            <p className="text-xs font-bold text-white" dir="auto">{g.title}</p>
                             <p className="text-[11px] text-slate-400 tabular-nums">
                               {isAr
                                 ? `باقي ~${getRemainingHours(g, defaultStyle)} ساعة`

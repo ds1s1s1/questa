@@ -480,9 +480,9 @@ export const CompletionCardModal: React.FC<Props> = ({
         </div>
 
         {/* 2-Pane Studio Body: Live Preview + Scrollable Controls */}
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           {/* LEFT / MAIN: Live Preview Stage */}
-          <div className="flex min-h-0 flex-1 flex-col justify-between bg-[#07080c]/90 p-4 sm:p-6">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-between bg-[#07080c]/90 p-4 sm:p-6">
             <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden">
               <canvas
                 ref={canvasRef}
@@ -540,7 +540,7 @@ export const CompletionCardModal: React.FC<Props> = ({
           </div>
 
           {/* RIGHT / SIDE: Scrollable Customization Controls */}
-          <aside className="flex w-full shrink-0 flex-col border-t border-white/[0.08] bg-[#0c0e15] lg:w-[400px] lg:border-t-0 lg:border-s">
+          <aside className="flex w-full shrink-0 flex-col border-t border-white/[0.08] bg-[#0c0e15] md:w-[300px] md:border-t-0 md:border-s lg:w-[400px]">
             {/* 4 Control Tabs */}
             <div className="grid grid-cols-4 gap-1 border-b border-white/[0.08] bg-black/30 p-2">
               {(

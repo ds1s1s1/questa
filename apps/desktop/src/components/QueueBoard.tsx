@@ -197,7 +197,7 @@ const SortableRow: React.FC<{
             type="button"
             {...attributes}
             {...listeners}
-            className="cursor-grab rounded-lg p-1.5 text-slate-500 hover:bg-white/10 hover:text-slate-200 active:cursor-grabbing"
+            className="cursor-grab rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-slate-200 active:cursor-grabbing"
             aria-label={isAr ? 'اسحب بالماوس لتغيير الترتيب' : 'Move: drag, or press Space and then the arrow keys'}
             title={isAr ? 'اسحب بالماوس لتغيير الترتيب' : 'Move: drag, or press Space and then the arrow keys'}
           >
@@ -225,7 +225,7 @@ const SortableRow: React.FC<{
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <h4 className="truncate text-sm font-bold text-white">{game.title}</h4>
+                <h4 className="truncate text-sm font-bold text-white" dir="auto">{game.title}</h4>
                 {game.isInstalled && (
                   <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                     {isAr ? 'مثبتة' : 'Installed'}
@@ -244,7 +244,7 @@ const SortableRow: React.FC<{
                       ? `باقي ~${rem} س`
                       : `~${rem} h left`}
                   {game.hltbSource === 'heuristic' && (
-                    <span className="ms-1 text-[9px] font-medium text-slate-500">{isAr ? 'تقديري' : 'est.'}</span>
+                    <span className="ms-1 text-[9px] font-medium text-slate-400">{isAr ? 'تقديري' : 'est.'}</span>
                   )}
                 </span>
                 <span>
@@ -262,7 +262,7 @@ const SortableRow: React.FC<{
                 />
               </div>
               {game.whereLeftOff && (
-                <p className="mt-0.5 truncate text-[11px] text-slate-400">{game.whereLeftOff}</p>
+                <p className="mt-0.5 truncate text-[11px] text-slate-400" dir="auto">{game.whereLeftOff}</p>
               )}
             </div>
           </button>
@@ -389,7 +389,7 @@ const SortableGridCard: React.FC<{
           selected ? 'ring-2 ring-[var(--khatma-accent)]' : 'hover:border-white/25'
         }`}
       >
-        <div className="relative aspect-[2/3] w-full overflow-hidden bg-[#0b0d14]">
+        <div className="on-dark relative aspect-[2/3] w-full overflow-hidden bg-[#0b0d14]">
           <button
             type="button"
             onClick={() => onInspect(game)}
@@ -526,7 +526,7 @@ const SortableGridCard: React.FC<{
           onClick={() => onInspect(game)}
           className="space-y-1.5 p-3 text-start"
         >
-          <h4 className="truncate text-sm font-bold text-white">{game.title}</h4>
+          <h4 className="truncate text-sm font-bold text-white" dir="auto">{game.title}</h4>
           <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
             <span>{pct}%</span>
             <span className={near ? 'font-bold text-emerald-400' : 'text-slate-200'}>
@@ -538,7 +538,7 @@ const SortableGridCard: React.FC<{
                   ? `باقي ~${rem} س`
                   : `~${rem} h left`}
               {game.hltbSource === 'heuristic' && (
-                <span className="ms-1 text-[9px] text-slate-500">{isAr ? 'تقديري' : 'est.'}</span>
+                <span className="ms-1 text-[9px] text-slate-400">{isAr ? 'تقديري' : 'est.'}</span>
               )}
             </span>
           </div>
@@ -891,9 +891,9 @@ export const QueueBoard: React.FC<Props> = ({
             <p className="font-bold">{isAr ? 'تنبيه ترتيب السلاسل' : 'Series order'}</p>
             <p className="mt-0.5 text-amber-100/90">
               {isAr ? 'رتبت' : 'You placed'}{' '}
-              <span className="font-bold">{franchiseWarnings[0].laterGame.title}</span>{' '}
+              <span className="font-bold" dir="auto">{franchiseWarnings[0].laterGame.title}</span>{' '}
               {isAr ? 'قبل الجزء السابق' : 'before the earlier game'}{' '}
-              <span className="font-bold">{franchiseWarnings[0].earlierGame.title}</span>.
+              <span className="font-bold" dir="auto">{franchiseWarnings[0].earlierGame.title}</span>.
             </p>
           </div>
         </div>
@@ -970,7 +970,7 @@ export const QueueBoard: React.FC<Props> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={isAr ? 'ابحث بالاسم...' : 'Search by name...'}
-                className="w-32 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                className="w-32 bg-transparent text-xs text-white placeholder:text-slate-400 focus:outline-none"
               />
             </div>
 
@@ -1143,7 +1143,7 @@ export const QueueBoard: React.FC<Props> = ({
                     value={newGameTitle}
                     onChange={(e) => setNewGameTitle(e.target.value)}
                     placeholder={isAr ? 'اسم اللعبة (خارج Steam أو يدوية)...' : 'Game name (outside Steam)...'}
-                    className="flex-1 bg-transparent px-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                    className="flex-1 bg-transparent px-2 text-xs text-white placeholder:text-slate-400 focus:outline-none"
                   />
                   <NumberField
                     min={1}
@@ -1173,7 +1173,7 @@ export const QueueBoard: React.FC<Props> = ({
                     value={newSeasonName}
                     onChange={(e) => setNewSeasonName(e.target.value)}
                     placeholder={isAr ? 'اسم الموسم (مثال: موسم ألعاب السولز)...' : 'Season name (e.g. Souls season)...'}
-                    className="flex-1 bg-transparent px-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                    className="flex-1 bg-transparent px-2 text-xs text-white placeholder:text-slate-400 focus:outline-none"
                   />
                   <button
                     type="button"
@@ -1314,7 +1314,7 @@ export const QueueBoard: React.FC<Props> = ({
                           className="aspect-[2/3] w-10 shrink-0 rounded-lg"
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-bold text-white">{game.title}</p>
+                          <p className="truncate text-xs font-bold text-white" dir="auto">{game.title}</p>
                           <p className="text-[10px] text-slate-400 tabular-nums">
                             {sched ? `${sched.rank} • ` : ''}
                             {isAr ? `باقي ~${rem} س` : `~${rem} h left`}
@@ -1350,7 +1350,7 @@ export const QueueBoard: React.FC<Props> = ({
                   );
                 })}
                 {col.items.length === 0 && (
-                  <p className="py-6 text-center text-[11px] text-slate-500">{isAr ? 'لا توجد ألعاب هنا' : 'No games here'}</p>
+                  <p className="py-6 text-center text-[11px] text-slate-400">{isAr ? 'لا توجد ألعاب هنا' : 'No games here'}</p>
                 )}
               </div>
             </div>
@@ -1503,7 +1503,7 @@ export const QueueBoard: React.FC<Props> = ({
                   className="aspect-[2/3] w-10 rounded-lg"
                 />
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-black text-white">{activeDragGame.title}</p>
+                  <p className="truncate text-sm font-black text-white" dir="auto">{activeDragGame.title}</p>
                   <p
                     className="text-[11px] font-bold tabular-nums"
                     style={{ color: 'var(--khatma-accent)' }}
