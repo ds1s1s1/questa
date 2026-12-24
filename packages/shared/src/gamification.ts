@@ -1,3 +1,4 @@
+import { localDateKey } from './scheduler.js';
 import type { GameItem, PlaySession, ProfileStats } from './types.js';
 
 export interface RankTier {
@@ -17,14 +18,12 @@ export const RANK_TIERS: RankTier[] = [
 
 export function computeProfileStats(
   games: GameItem[],
-  sessions: PlaySession[]
+  sessions: PlaySession[],
+  now: Date = new Date()
 ): ProfileStats {
   const completed = games.filter((g) => g.status === 'completed');
-  const totalMinutes =
-    games.reduce((sum, g) => sum + Math.max(0, g.playtimeMinutes), 0) +
-    sessions
-      .filter((s) => s.source === 'auto')
-      .reduce((sum, s) => sum + Math.max(0, s.durationMinutes), 0);
+  // Tracked sessions are already part of playtimeMinutes
+  const totalMinutes = games.reduce((sum, g) => sum + Math.max(0, g.playtimeMinutes || 0), 0);
 
   const totalHoursLogged = Math.round(totalMinutes / 60);
   const xp = completed.length * 150 + Math.min(2000, totalHoursLogged * 5);
@@ -34,7 +33,7 @@ export function computeProfileStats(
     if (xp >= candidate.minXp) tier = candidate;
   }
 
-  const streakDays = computeActivityStreakDays(sessions, completed);
+  const streakDays = computeActivityStreakDays(sessions, completed, now);
 
   return {
     completedCount: completed.length,
@@ -48,18 +47,21 @@ export function computeProfileStats(
 
 function computeActivityStreakDays(
   sessions: PlaySession[],
-  completed: GameItem[]
+  completed: GameItem[],
+  now: Date
 ): number {
   const days = new Set<string>();
   for (const s of sessions) {
-    if (s.endedAt) days.add(s.endedAt.slice(0, 10));
+    if (s.endedAt) days.add(localDateKey(s.endedAt));
   }
   for (const g of completed) {
-    if (g.completedAt) days.add(g.completedAt.slice(0, 10));
+    if (g.completedAt) days.add(localDateKey(g.completedAt));
   }
-  if (days.size === 0) return 0;
-
+  // A day without play ends the streak, but today still counts as open
+  const yesterday = localDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
   const sorted = Array.from(days).sort().reverse();
+  if (sorted.length === 0 || sorted[0] < yesterday) return 0;
+
   let streak = 1;
   for (let i = 1; i < sorted.length; i++) {
     const prev = new Date(sorted[i - 1] + 'T00:00:00Z');
@@ -93,13 +95,13 @@ export function buildPlayHeatmap(
   const dayCompletions = new Map<string, number>();
 
   for (const s of sessions) {
-    const key = (s.endedAt || s.startedAt).slice(0, 10);
-    dayMinutes.set(key, (dayMinutes.get(key) ?? 0) + Math.max(0, s.durationMinutes));
+    const key = localDateKey(s.endedAt || s.startedAt || '');
+    dayMinutes.set(key, (dayMinutes.get(key) ?? 0) + Math.max(0, s.durationMinutes || 0));
   }
 
   for (const g of games) {
     if (g.status === 'completed' && g.completedAt) {
-      const key = g.completedAt.slice(0, 10);
+      const key = localDateKey(g.completedAt);
       dayCompletions.set(key, (dayCompletions.get(key) ?? 0) + 1);
       if (!dayMinutes.has(key)) dayMinutes.set(key, 60);
     }

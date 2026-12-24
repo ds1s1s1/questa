@@ -184,12 +184,12 @@ describe('@khatma/shared tournament, gamification, taste, backloggd, ics', () =>
         playtimeMinutes: 600,
       }),
     ];
-    const stats = computeProfileStats(games, []);
+    const stats = computeProfileStats(games, [], new Date('2026-11-28T18:00:00Z'));
     expect(stats.completedCount).toBe(2);
     expect(stats.xp).toBeGreaterThan(300);
     expect(stats.streakDays).toBe(2);
 
-    const heatmap = buildPlayHeatmap([], games, new Date('2026-11-28T00:00:00Z'));
+    const heatmap = buildPlayHeatmap([], games, new Date('2026-11-28T12:00:00Z'));
     expect(heatmap).toHaveLength(364);
     expect(heatmap[heatmap.length - 1].completions).toBe(1);
 

@@ -40,7 +40,7 @@ const EN_MONTHS = [
 ];
 
 export function formatDisplayDate(isoDate: string, lang: LanguageCode = 'ar'): string {
-  const m = (isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const m = localDateKey(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return isoDate;
   const year = Number(m[1]);
   const monthIdx = Number(m[2]) - 1;
@@ -128,24 +128,23 @@ export function getTargetHours(
   }
 
   const style: CompletionStyle = game.completionStyle || defaultStyle || 'main';
-  let chosen: number | undefined;
+  const main = positive(game.hltbMainHours);
+  const estimate = positive(game.estimatedHours) ?? 12;
+  let chosen: number;
   if (style === 'main') {
-    chosen = game.hltbMainHours ?? game.estimatedHours;
+    chosen = main ?? estimate;
   } else if (style === 'extras') {
-    chosen =
-      game.hltbExtrasHours ??
-      (game.hltbMainHours
-        ? Number((game.hltbMainHours * 1.4).toFixed(1))
-        : game.estimatedHours);
+    chosen = positive(game.hltbExtrasHours) ?? (main ? main * 1.4 : estimate);
   } else {
-    chosen =
-      game.hltbCompletionistHours ??
-      (game.hltbMainHours
-        ? Number((game.hltbMainHours * 2.1).toFixed(1))
-        : game.estimatedHours);
+    chosen = positive(game.hltbCompletionistHours) ?? (main ? main * 2.1 : estimate);
   }
 
-  return Number(Math.max(0.5, chosen || 12).toFixed(1));
+  return Number(Math.max(0.5, chosen).toFixed(1));
+}
+
+/** HowLongToBeat reports 0 for a missing time, so 0 means "unknown", not "no time needed". */
+function positive(value?: number): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 export function getRemainingHours(
@@ -191,6 +190,13 @@ function toIsoDate(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+/** Local calendar day (YYYY-MM-DD) of a time stamp. A plain date or unreadable text is returned unchanged. */
+export function localDateKey(value: Date | string): string {
+  if (typeof value === 'string' && !value.includes('T')) return value;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : toIsoDate(date);
+}
+
 export function getDailyHours(dayOfWeek: number, budget: WeeklyScheduleBudget): number {
   if (Array.isArray(budget.dailyHours) && budget.dailyHours.length === 7) {
     const totalWeek = budget.dailyHours.reduce((sum, h) => sum + Math.max(0, Number(h) || 0), 0);
@@ -198,7 +204,7 @@ export function getDailyHours(dayOfWeek: number, budget: WeeklyScheduleBudget): 
       return Math.max(0, Number(budget.dailyHours[dayOfWeek]) || 0);
     }
   }
-  const isWeekend = budget.weekendDays.includes(dayOfWeek);
+  const isWeekend = (budget.weekendDays ?? DEFAULT_BUDGET.weekendDays).includes(dayOfWeek);
   const raw = isWeekend ? budget.weekendHours : budget.weekdayHours;
   return Math.max(0.25, raw || 1);
 }
@@ -346,10 +352,16 @@ export function calculateSchedule(
     const nearFinish = isNearFinish(game, defaultStyle);
     const remainingSessions = estimateRemainingSessions(remainingHours, budget);
 
-    const startCursor = new Date(cursor.getTime());
     let hoursLeft = remainingHours;
     let daysRequired = remainingHours === 0 ? 0 : 1;
     let guardDays = 0;
+
+    // Start on the first day that still has play time (every budget has at least one such day a week)
+    while (hoursLeft > 0 && remainingCapacityToday <= 0.001) {
+      cursor = addDays(cursor, 1);
+      remainingCapacityToday = getDailyHours(cursor.getDay(), budget);
+    }
+    const startCursor = new Date(cursor.getTime());
 
     while (hoursLeft > 0.001 && guardDays < 3650) {
       if (remainingCapacityToday <= 0.001) {
@@ -443,6 +455,7 @@ export function applySwipeTriageAction(
         return {
           ...g,
           status: 'up_next' as GameStatus,
+          inSchedule: true,
           order: Math.max(1, minUpNextOrder),
           updatedAt: nowIso,
         };
@@ -456,7 +469,7 @@ export function applySwipeTriageAction(
 }
 
 export function applyAntiBurnoutOrder(games: GameItem[]): GameItem[] {
-  const queue = games.filter((g) => g.status === 'up_next').slice();
+  const queue = games.filter((g) => g.status === 'up_next' && isGameInSchedule(g));
   if (queue.length <= 2) return games;
 
   const longThreshold = 30;
@@ -583,8 +596,7 @@ function parseFranchisePart(title: string): { franchise: string; part: number } 
 
 export function checkFranchiseChainViolations(games: GameItem[]): FranchiseViolation[] {
   const active = games
-    .filter((g) => g.status === 'playing' || g.status === 'side' || g.status === 'up_next')
-    .slice()
+    .filter(isGameInSchedule)
     .sort((a, b) => {
       if (a.status === 'playing' && b.status !== 'playing') return -1;
       if (b.status === 'playing' && a.status !== 'playing') return 1;
@@ -627,7 +639,7 @@ export function checkPreDownloadAlerts(games: GameItem[]): DiskPreDownloadAdvice
   const playing =
     games.find((g) => g.status === 'playing') ??
     games
-      .filter((g) => g.status === 'up_next')
+      .filter((g) => g.status === 'up_next' && isGameInSchedule(g))
       .sort((a, b) => a.order - b.order)[0];
 
   if (!playing) return null;
@@ -635,7 +647,7 @@ export function checkPreDownloadAlerts(games: GameItem[]): DiskPreDownloadAdvice
   if (progress < 85) return null;
 
   const nextGame = games
-    .filter((g) => g.status === 'up_next' && g.id !== playing.id)
+    .filter((g) => g.status === 'up_next' && isGameInSchedule(g) && g.id !== playing.id)
     .sort((a, b) => a.order - b.order)[0];
 
   const completedInstalledGames = games

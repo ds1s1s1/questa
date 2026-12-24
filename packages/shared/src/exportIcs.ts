@@ -8,8 +8,10 @@ function escapeIcsText(text: string): string {
     .replace(/\r?\n/g, '\\n');
 }
 
-function formatIcsDate(isoDate: string): string {
-  return isoDate.replace(/-/g, '');
+function formatIcsDate(isoDate: string, addDays = 0): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + addDays);
+  return date.toISOString().slice(0, 10).replace(/-/g, '');
 }
 
 /**
@@ -31,8 +33,9 @@ export function generateScheduleIcs(entries: ScheduledGameEntry[]): string {
 
   for (const entry of entries) {
     const dtStart = formatIcsDate(entry.projectedStartDate);
-    const dtEnd = formatIcsDate(entry.projectedEndDate);
-    const uid = `${entry.game.id}-${entry.rank}@khatma.local`;
+    // RFC 5545: DTEND of an all-day event is the day after its last day
+    const dtEnd = formatIcsDate(entry.projectedEndDate, 1);
+    const uid = `${entry.game.id}@khatma.local`;
     const summary = escapeIcsText(
       `#${entry.rank} ${entry.game.title} (${entry.remainingHours}h)`
     );

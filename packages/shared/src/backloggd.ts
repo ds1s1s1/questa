@@ -4,8 +4,7 @@ const MAX_IMPORT_BYTES = 2 * 1024 * 1024; // 2 MB cap
 
 export function mapBackloggdStatus(rawStatus: string): GameStatus {
   const s = (rawStatus || '').trim().toLowerCase();
-  if (s.includes('play') && !s.includes('played')) return 'playing';
-  if (s === 'playing' || s === 'current') return 'playing';
+  if (/\bplaying\b/.test(s) || s === 'current') return 'playing';
   if (s === 'played' || s === 'completed' || s === 'finished' || s === 'beaten') {
     return 'completed';
   }
@@ -34,7 +33,7 @@ export function parseBackloggdJson(raw: string): BackloggdImportItem[] {
   if (!raw || raw.length > MAX_IMPORT_BYTES) {
     throw new Error('Backloggd JSON payload exceeds allowed 2MB size or is empty');
   }
-  const parsed: unknown = JSON.parse(raw);
+  const parsed: unknown = JSON.parse(raw.replace(/^\uFEFF/, ''));
   const rows: unknown[] = Array.isArray(parsed)
     ? parsed
     : typeof parsed === 'object' &&

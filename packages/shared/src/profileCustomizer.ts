@@ -252,6 +252,10 @@ export function hexToRgba(hex: string, opacityPercent: number): string {
  * Strictly sanitizes user-written Custom CSS and scopes every selector inside `.questa-profile-root`.
  * Blocks @import, @charset, external url(...), javascript:, expression(), and HTML/script tags.
  */
+/** Functions that only compute colors, sizes and shapes. Anything else could load a remote file. */
+const SAFE_CSS_FUNCTIONS =
+  /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|var|calc|min|max|clamp|(?:repeating-)?(?:linear|radial|conic)-gradient|translate(?:x|y|z|3d)?|scale(?:x|y|z|3d)?|rotate(?:x|y|z|3d)?|skew(?:x|y)?|matrix(?:3d)?|perspective|blur|brightness|contrast|drop-shadow|grayscale|hue-rotate|invert|opacity|saturate|sepia|cubic-bezier|steps|inset|circle|ellipse|polygon)$/;
+
 export function sanitizeScopedProfileCss(rawCss: string): string {
   if (typeof rawCss !== 'string' || !rawCss.trim()) return '';
   const trimmed = rawCss.slice(0, 12000);
@@ -288,15 +292,19 @@ export function sanitizeScopedProfileCss(rawCss: string): string {
         const p = prop.trim().toLowerCase();
         const v = rest.join(':').trim().toLowerCase();
         if (!/^[a-z-]{1,40}$/.test(p)) return false;
-        if (v.includes('url(') || v.includes('expression(') || v.includes('javascript:')) return false;
+        // An escape such as \75rl( would hide a function name from the check below
+        if (decl.includes('\\') || (p === 'position' && v.includes('fixed'))) return false;
+        for (const [, name] of v.matchAll(/([a-z0-9_-]*)\s*\(/g)) {
+          if (name && !SAFE_CSS_FUNCTIONS.test(name)) return false;
+        }
         return v.length > 0 && v.length < 180;
       });
 
-    if (rawSelectors.length === 0 || safeDeclarations.length === 0) continue;
-
-    const prefixed = rawSelectors.map((sel) =>
-      sel.startsWith('.questa-profile-root') ? sel : `.questa-profile-root ${sel}`
-    );
+    // "root ~ x" and "root + x" would select elements outside the profile
+    const prefixed = rawSelectors
+      .map((sel) => (sel.startsWith('.questa-profile-root') ? sel : `.questa-profile-root ${sel}`))
+      .filter((sel) => !/^\.questa-profile-root[^\s>+~]*\s*[+~]/.test(sel));
+    if (prefixed.length === 0 || safeDeclarations.length === 0) continue;
     scopedRules.push(`${prefixed.join(', ')} { ${safeDeclarations.join('; ')}; }`);
   }
 
