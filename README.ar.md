@@ -175,7 +175,7 @@ questa/
 
 ### البناء والتشغيل من المصدر
 
-**المتطلبات:** Node.js 22+ وnpm 10+ على ويندوز 10 أو 11 (x64).
+**المتطلبات:** Node.js 22+ وnpm 10+ على ويندوز 10 أو 11 (x64). ويحتاج بناء المثبّت إلى Rust أيضًا (`x86_64-pc-windows-msvc`).
 
 </div>
 
@@ -193,6 +193,7 @@ npm run build
 npm run pack:desktop
 
 # بناء مثبّت ويندوز المخصص Tauri v2 SFX (apps/desktop/release/Questa-Setup.exe)
+npm --prefix installer install
 npm run dist:win
 ```
 
