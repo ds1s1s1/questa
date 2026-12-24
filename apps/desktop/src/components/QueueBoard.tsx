@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
+  KeyboardSensor,
   PointerSensor,
   closestCenter,
   useSensor,
@@ -13,6 +14,7 @@ import {
   SortableContext,
   arrayMove,
   rectSortingStrategy,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
@@ -44,6 +46,7 @@ import {
 } from 'lucide-react';
 import {
   applyAntiBurnoutOrder,
+  applyVisibleOrder,
   checkFranchiseChainViolations,
   checkPreDownloadAlerts,
   formatDisplayDate,
@@ -62,6 +65,7 @@ import {
   type Season,
 } from '@khatma/shared';
 import { GameCover } from './GameCover.js';
+import { NumberField } from './NumberField.js';
 import { QuestaSelect, type QuestaSelectOption } from './QuestaSelect.js';
 
 interface Props {
@@ -92,24 +96,29 @@ type SortKey =
   | 'anti_burnout'
   | 'alpha';
 
-const STATUS_OPTIONS: QuestaSelectOption[] = [
-  { value: 'playing', label: 'ألعبها الآن' },
-  { value: 'side', label: 'جانبية' },
-  { value: 'up_next', label: 'التالي' },
-  { value: 'on_hold', label: 'مؤجلة' },
-  { value: 'completed', label: 'مختمة' },
-  { value: 'dropped', label: 'متروكة' },
+const STATUS_OPTIONS = [
+  { value: 'playing', ar: 'ألعبها الآن', en: 'Playing now' },
+  { value: 'side', ar: 'جانبية', en: 'Side game' },
+  { value: 'up_next', ar: 'التالي', en: 'Up next' },
+  { value: 'on_hold', ar: 'مؤجلة', en: 'On hold' },
+  { value: 'completed', ar: 'مختمة', en: 'Completed' },
+  { value: 'dropped', ar: 'متروكة', en: 'Dropped' },
 ];
 
-const SORT_OPTIONS: QuestaSelectOption[] = [
-  { value: 'custom', label: 'ترتيبي اليدوي (سحب بالماوس)' },
-  { value: 'closest', label: 'الأقرب للتختيم (المتبقي)' },
-  { value: 'shortest', label: 'الأقصر للتختيم أولاً' },
-  { value: 'most_played', label: 'الأكثر لعباً' },
-  { value: 'installed', label: 'المثبتة على الجهاز أولاً' },
-  { value: 'anti_burnout', label: 'التنويع الذكي (Anti-Burnout)' },
-  { value: 'alpha', label: 'أبجدي (A-Z)' },
+const SORT_OPTIONS = [
+  { value: 'custom', ar: 'ترتيبي اليدوي (سحب بالماوس)', en: 'My order (drag to change)' },
+  { value: 'closest', ar: 'الأقرب للتختيم (المتبقي)', en: 'Closest to finished' },
+  { value: 'shortest', ar: 'الأقصر للتختيم أولاً', en: 'Shortest first' },
+  { value: 'most_played', ar: 'الأكثر لعباً', en: 'Most played' },
+  { value: 'installed', ar: 'المثبتة على الجهاز أولاً', en: 'Installed first' },
+  { value: 'anti_burnout', ar: 'التنويع الذكي (Anti-Burnout)', en: 'Smart mix (Anti-Burnout)' },
+  { value: 'alpha', ar: 'أبجدي (A-Z)', en: 'A-Z' },
 ];
+
+const inLanguage = (
+  options: Array<{ value: string; ar: string; en: string }>,
+  isAr: boolean
+): QuestaSelectOption[] => options.map((o) => ({ value: o.value, label: isAr ? o.ar : o.en }));
 
 const WINDOW_PAGE_SIZE = 60;
 
@@ -117,6 +126,7 @@ const SortableRow: React.FC<{
   game: GameItem;
   rankLabel: string;
   etaDate?: string;
+  isAr: boolean;
   defaultStyle?: CompletionStyle;
   selected: boolean;
   onToggleSelect: (id: string) => void;
@@ -131,6 +141,7 @@ const SortableRow: React.FC<{
     game,
     rankLabel,
     etaDate,
+    isAr,
     defaultStyle,
     selected,
     onToggleSelect,
@@ -171,7 +182,8 @@ const SortableRow: React.FC<{
           <button
             type="button"
             onClick={() => onToggleSelect(game.id)}
-            aria-label={`تحديد ${game.title}`}
+            aria-pressed={selected}
+              aria-label={isAr ? `تحديد ${game.title}` : `Select ${game.title}`}
             className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
               selected
                 ? 'border-[var(--khatma-accent)] bg-[var(--khatma-accent)] text-[var(--khatma-accent-fg)]'
@@ -186,8 +198,8 @@ const SortableRow: React.FC<{
             {...attributes}
             {...listeners}
             className="cursor-grab rounded-lg p-1.5 text-slate-500 hover:bg-white/10 hover:text-slate-200 active:cursor-grabbing"
-            aria-label="اسحب بالماوس لتغيير الترتيب"
-            title="اسحب بالماوس لتغيير الترتيب"
+            aria-label={isAr ? 'اسحب بالماوس لتغيير الترتيب' : 'Move: drag, or press Space and then the arrow keys'}
+            title={isAr ? 'اسحب بالماوس لتغيير الترتيب' : 'Move: drag, or press Space and then the arrow keys'}
           >
             <GripVertical className="h-4 w-4" />
           </button>
@@ -216,7 +228,7 @@ const SortableRow: React.FC<{
                 <h4 className="truncate text-sm font-bold text-white">{game.title}</h4>
                 {game.isInstalled && (
                   <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                    مثبتة
+                    {isAr ? 'مثبتة' : 'Installed'}
                   </span>
                 )}
               </div>
@@ -224,15 +236,21 @@ const SortableRow: React.FC<{
                 <span
                   className={`font-bold ${near ? 'text-emerald-400' : 'text-slate-200'}`}
                 >
-                  {near ? 'قريب جداً من النهاية' : `باقي ~${rem} س`}
+                  {near
+                    ? isAr
+                      ? 'قريب جداً من النهاية'
+                      : 'Almost done'
+                    : isAr
+                      ? `باقي ~${rem} س`
+                      : `~${rem} h left`}
                   {game.hltbSource === 'heuristic' && (
-                    <span className="ms-1 text-[9px] font-medium text-slate-500">تقديري</span>
+                    <span className="ms-1 text-[9px] font-medium text-slate-500">{isAr ? 'تقديري' : 'est.'}</span>
                   )}
                 </span>
                 <span>
-                  ({played}/{target} س • {pct}%)
+                  ({played}/{target} {isAr ? 'س' : 'h'} • {pct}%)
                 </span>
-                {etaDate && <span className="text-amber-300">تنتهي {etaDate}</span>}
+                {etaDate && <span className="text-amber-300">{isAr ? 'تنتهي' : 'Done by'} {etaDate}</span>}
               </div>
               <div className="mt-1.5 h-1 max-w-[220px] overflow-hidden rounded-full bg-white/10">
                 <div
@@ -253,8 +271,8 @@ const SortableRow: React.FC<{
         <div className="flex flex-wrap items-center gap-1.5">
           <QuestaSelect
             value={game.status}
-            options={STATUS_OPTIONS}
-            ariaLabel="حالة اللعبة"
+            options={inLanguage(STATUS_OPTIONS, isAr)}
+            ariaLabel={isAr ? 'حالة اللعبة' : 'Game status'}
             onChange={(val) => onStatusChange(game.id, val as GameStatus)}
             className="min-w-[106px]"
           />
@@ -263,8 +281,8 @@ const SortableRow: React.FC<{
             <button
               type="button"
               onClick={() => onRemoveFromSchedule(game.id)}
-              title="إزالة من جدول التختيم (تبقى في المكتبة)"
-              aria-label={`إزالة ${game.title} من الجدول`}
+              title={isAr ? 'إزالة من جدول التختيم (تبقى في المكتبة)' : 'Remove from the schedule (stays in the library)'}
+              aria-label={isAr ? `إزالة ${game.title} من الجدول` : `Remove ${game.title} from the schedule`}
               className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-slate-400 opacity-75 transition-opacity hover:border-amber-400/50 hover:text-amber-300 group-hover:opacity-100"
             >
               <MinusCircle className="h-3.5 w-3.5" />
@@ -275,8 +293,8 @@ const SortableRow: React.FC<{
             <button
               type="button"
               onClick={() => onHide(game)}
-              title="إخفاء اللعبة من الجدول"
-              aria-label={`إخفاء ${game.title}`}
+              title={isAr ? 'إخفاء اللعبة من الجدول' : 'Hide this game'}
+              aria-label={isAr ? `إخفاء ${game.title}` : `Hide ${game.title}`}
               className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-slate-400 opacity-75 transition-opacity hover:border-rose-400/50 hover:text-rose-300 group-hover:opacity-100"
             >
               <EyeOff className="h-3.5 w-3.5" />
@@ -286,7 +304,7 @@ const SortableRow: React.FC<{
           <button
             type="button"
             onClick={() => onInspect(game)}
-            aria-label={`تخصيص ${game.title}`}
+            aria-label={isAr ? `تخصيص ${game.title}` : `Edit ${game.title}`}
             className="rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-300 hover:border-white/30 hover:text-white"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -298,8 +316,8 @@ const SortableRow: React.FC<{
               onClick={() => onLaunchSteam(game.appId!)}
               className="pressable rounded-xl bg-white/[0.06] p-2 transition-colors hover:bg-[var(--khatma-accent)] hover:text-[var(--khatma-accent-fg)]"
               style={{ color: 'var(--khatma-accent)' }}
-              title="تشغيل في Steam"
-              aria-label={`تشغيل ${game.title}`}
+              title={isAr ? 'تشغيل في Steam' : 'Play on Steam'}
+              aria-label={isAr ? `تشغيل ${game.title}` : `Launch ${game.title}`}
             >
               <Play className="h-3.5 w-3.5 fill-current" />
             </button>
@@ -311,7 +329,7 @@ const SortableRow: React.FC<{
               onClick={() => onCompleteGame(game)}
               className="pressable rounded-xl bg-amber-400/15 px-2.5 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-400 hover:text-slate-950"
             >
-              ختمتها
+              {isAr ? 'ختمتها' : 'I finished it'}
             </button>
           )}
         </div>
@@ -325,6 +343,7 @@ const SortableGridCard: React.FC<{
   game: GameItem;
   rankLabel: string;
   etaDate?: string;
+  isAr: boolean;
   defaultStyle?: CompletionStyle;
   selected: boolean;
   onToggleSelect: (id: string) => void;
@@ -338,6 +357,7 @@ const SortableGridCard: React.FC<{
     game,
     rankLabel,
     etaDate,
+    isAr,
     defaultStyle,
     selected,
     onToggleSelect,
@@ -393,7 +413,8 @@ const SortableGridCard: React.FC<{
                 e.stopPropagation();
                 onToggleSelect(game.id);
               }}
-              aria-label={`تحديد ${game.title}`}
+              aria-pressed={selected}
+              aria-label={isAr ? `تحديد ${game.title}` : `Select ${game.title}`}
               className={`flex h-6 w-6 items-center justify-center rounded-lg border transition-colors ${
                 selected
                   ? 'border-[var(--khatma-accent)] bg-[var(--khatma-accent)] text-[var(--khatma-accent-fg)]'
@@ -416,7 +437,7 @@ const SortableGridCard: React.FC<{
                 {...listeners}
                 onClick={(e) => e.stopPropagation()}
                 className="cursor-grab rounded-lg bg-[#090a0e]/85 p-1 text-slate-200 hover:bg-black active:cursor-grabbing"
-                aria-label="اسحب للترتيب"
+                aria-label={isAr ? 'اسحب للترتيب' : 'Move: drag, or press Space and then the arrow keys'}
               >
                 <GripVertical className="h-3.5 w-3.5" />
               </button>
@@ -425,15 +446,15 @@ const SortableGridCard: React.FC<{
 
           {/* Clean Poster Bottom: Only subtle Installed badge (Remaining time shown ONCE in card footer) */}
           {game.isInstalled && (
-            <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex items-center justify-end gap-1 transition-opacity duration-150 group-hover:opacity-0">
+            <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex items-center justify-end gap-1 transition-opacity duration-150 group-focus-within:opacity-0 group-hover:opacity-0 pointer-coarse:opacity-0">
               <span className="rounded-lg border border-emerald-400/25 bg-emerald-950/90 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                مثبتة
+                {isAr ? 'مثبتة' : 'Installed'}
               </span>
             </div>
           )}
 
           {/* Hover Quick Actions */}
-          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
             <div className="flex items-center gap-1">
               {game.appId && (
                 <button
@@ -447,7 +468,8 @@ const SortableGridCard: React.FC<{
                     backgroundColor: 'var(--khatma-accent)',
                     color: 'var(--khatma-accent-fg)',
                   }}
-                  title="تشغيل في Steam"
+                  title={isAr ? 'تشغيل في Steam' : 'Play on Steam'}
+                  aria-label={isAr ? `تشغيل ${game.title}` : `Launch ${game.title}`}
                 >
                   <Play className="h-3.5 w-3.5 fill-current" />
                 </button>
@@ -461,7 +483,7 @@ const SortableGridCard: React.FC<{
                   }}
                   className="pressable rounded-lg bg-amber-400 px-2 py-1 text-[11px] font-black text-slate-950 shadow-lg hover:bg-amber-300"
                 >
-                  ختمتها
+                  {isAr ? 'ختمتها' : 'I finished it'}
                 </button>
               )}
             </div>
@@ -473,8 +495,8 @@ const SortableGridCard: React.FC<{
                     e.stopPropagation();
                     onRemoveFromSchedule(game.id);
                   }}
-                  title="إزالة من جدول التختيم (تبقى في المكتبة)"
-                  aria-label={`إزالة ${game.title} من الجدول`}
+                  title={isAr ? 'إزالة من جدول التختيم (تبقى في المكتبة)' : 'Remove from the schedule (stays in the library)'}
+                  aria-label={isAr ? `إزالة ${game.title} من الجدول` : `Remove ${game.title} from the schedule`}
                   className="rounded-lg bg-[#090a0e]/90 p-1.5 text-slate-300 hover:text-amber-300"
                 >
                   <MinusCircle className="h-3.5 w-3.5" />
@@ -489,7 +511,8 @@ const SortableGridCard: React.FC<{
                     onHide(game);
                   }}
                   className="rounded-lg bg-[#090a0e]/90 p-1.5 text-slate-300 hover:text-rose-300"
-                  title="إخفاء من المكتبة"
+                  title={isAr ? 'إخفاء من المكتبة' : 'Hide from the library'}
+                  aria-label={isAr ? `إخفاء ${game.title}` : `Hide ${game.title}`}
                 >
                   <EyeOff className="h-3.5 w-3.5" />
                 </button>
@@ -507,13 +530,19 @@ const SortableGridCard: React.FC<{
           <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
             <span>{pct}%</span>
             <span className={near ? 'font-bold text-emerald-400' : 'text-slate-200'}>
-              {near ? 'جاهز للختم' : `باقي ~${rem} س`}
+              {near
+                ? isAr
+                  ? 'جاهز للختم'
+                  : 'Almost done'
+                : isAr
+                  ? `باقي ~${rem} س`
+                  : `~${rem} h left`}
               {game.hltbSource === 'heuristic' && (
-                <span className="ms-1 text-[9px] text-slate-500">تقديري</span>
+                <span className="ms-1 text-[9px] text-slate-500">{isAr ? 'تقديري' : 'est.'}</span>
               )}
             </span>
           </div>
-          {etaDate && <p className="text-[10px] font-semibold text-amber-300">تنتهي {etaDate}</p>}
+          {etaDate && <p className="text-[10px] font-semibold text-amber-300">{isAr ? 'تنتهي' : 'Done by'} {etaDate}</p>}
           <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
             <div
               className="h-full rounded-full"
@@ -548,6 +577,7 @@ export const QueueBoard: React.FC<Props> = ({
   onSuggestStarterPlan,
   totalLibraryCount,
 }) => {
+  const isAr = language === 'ar';
   const [filterStatus, setFilterStatus] = useState<'active' | GameStatus>('active');
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -572,7 +602,10 @@ export const QueueBoard: React.FC<Props> = ({
   const [newGameHours, setNewGameHours] = useState(12);
   const [newSeasonName, setNewSeasonName] = useState('');
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   const scheduleById = useMemo(() => {
     const map = new Map<string, ScheduledGameEntry>();
@@ -585,18 +618,18 @@ export const QueueBoard: React.FC<Props> = ({
 
   const seasonFilterOptions: QuestaSelectOption[] = useMemo(
     () => [
-      { value: 'all', label: 'كل المواسم' },
+      { value: 'all', label: isAr ? 'كل المواسم' : 'All seasons' },
       ...seasons.map((s) => ({ value: s.id, label: s.name })),
     ],
-    [seasons]
+    [seasons, isAr]
   );
 
   const batchSeasonOptions: QuestaSelectOption[] = useMemo(
     () => [
-      { value: '', label: 'نقل إلى موسم...' },
+      { value: '', label: isAr ? 'نقل إلى موسم...' : 'Move to season...' },
       ...seasons.map((s) => ({ value: s.id, label: s.name })),
     ],
-    [seasons]
+    [seasons, isAr]
   );
 
   const scheduledActiveCount = useMemo(
@@ -688,21 +721,7 @@ export const QueueBoard: React.FC<Props> = ({
 
   const commitVisibleOrder = (reorderedVisible: GameItem[]) => {
     setUndoSnapshot(games);
-    const rankMap = new Map<string, number>();
-    reorderedVisible.forEach((g, idx) => rankMap.set(g.id, idx + 1));
-
-    let nextOtherOrder = reorderedVisible.length + 1;
-    const now = new Date().toISOString();
-    const nextAll = games
-      .slice()
-      .sort((a, b) => a.order - b.order)
-      .map((g) => {
-        if (rankMap.has(g.id)) {
-          return { ...g, order: rankMap.get(g.id)!, updatedAt: now };
-        }
-        return { ...g, order: nextOtherOrder++, updatedAt: now };
-      });
-    onSaveGames(nextAll);
+    onSaveGames(applyVisibleOrder(games, reorderedVisible));
   };
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -751,10 +770,11 @@ export const QueueBoard: React.FC<Props> = ({
   };
 
   const handleBatchPromoteTop = () => {
-    const selectedSet = selectedIds;
-    const picked = visibleGames.filter((g) => selectedSet.has(g.id));
-    const rest = visibleGames.filter((g) => !selectedSet.has(g.id));
-    commitVisibleOrder([...picked, ...rest]);
+    const all = games.slice().sort((a, b) => a.order - b.order);
+    commitVisibleOrder([
+      ...all.filter((g) => selectedIds.has(g.id)),
+      ...all.filter((g) => !selectedIds.has(g.id)),
+    ]);
     setSortBy('custom');
     setSelectedIds(new Set());
   };
@@ -841,21 +861,21 @@ export const QueueBoard: React.FC<Props> = ({
   }> = [
     {
       key: 'active_now',
-      label: 'ألعبها حالياً',
+      label: isAr ? 'ألعبها حالياً' : 'Playing now',
       items: games
         .filter((g) => g.status === 'playing' || g.status === 'side')
         .sort((a, b) => a.order - b.order),
     },
     {
       key: 'up_next',
-      label: 'التالي في الجدول',
+      label: isAr ? 'التالي في الجدول' : 'Next in schedule',
       items: games
         .filter((g) => g.status === 'up_next' && g.inSchedule !== false)
         .sort((a, b) => a.order - b.order),
     },
     {
       key: 'on_hold',
-      label: 'مؤجلة لاحقاً',
+      label: isAr ? 'مؤجلة لاحقاً' : 'On hold',
       items: games
         .filter((g) => g.status === 'on_hold' && g.inSchedule !== false)
         .sort((a, b) => a.order - b.order),
@@ -868,9 +888,11 @@ export const QueueBoard: React.FC<Props> = ({
         <div className="flex items-start gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
           <div>
-            <p className="font-bold">تنبيه ترتيب السلاسل</p>
+            <p className="font-bold">{isAr ? 'تنبيه ترتيب السلاسل' : 'Series order'}</p>
             <p className="mt-0.5 text-amber-100/90">
-              رتبت <span className="font-bold">{franchiseWarnings[0].laterGame.title}</span> قبل الجزء السابق{' '}
+              {isAr ? 'رتبت' : 'You placed'}{' '}
+              <span className="font-bold">{franchiseWarnings[0].laterGame.title}</span>{' '}
+              {isAr ? 'قبل الجزء السابق' : 'before the earlier game'}{' '}
               <span className="font-bold">{franchiseWarnings[0].earlierGame.title}</span>.
             </p>
           </div>
@@ -882,15 +904,21 @@ export const QueueBoard: React.FC<Props> = ({
           <div className="flex items-center gap-2.5">
             <HardDrive className="h-4 w-4 shrink-0" style={{ color: 'var(--khatma-accent)' }} />
             <span>
-              أوشكت على إنهاء <b>{diskAdvice.nearingCompletionGame.title}</b> ({diskAdvice.progressPercent}%)!
+              {isAr ? 'أوشكت على إنهاء' : 'You are close to finishing'} <b>{diskAdvice.nearingCompletionGame.title}</b> ({diskAdvice.progressPercent}%)!
               {diskAdvice.nextGame && (
                 <>
-                  {' '}جهّز تحميل <b>{diskAdvice.nextGame.title}</b>
+                  {' '}
+                  {isAr ? 'جهّز تحميل' : 'Download next:'} <b>{diskAdvice.nextGame.title}</b>
                   {diskAdvice.nextGameSizeGb > 0 ? ` (${diskAdvice.nextGameSizeGb} GB)` : ''}.
                 </>
               )}
               {diskAdvice.totalReclaimableGb > 0 && (
-                <> يمكنك توفير {diskAdvice.totalReclaimableGb} GB بحذف ألعاب مختمة مثبتة.</>
+                <>
+                  {' '}
+                  {isAr
+                    ? `يمكنك توفير ${diskAdvice.totalReclaimableGb} GB بحذف ألعاب مختمة مثبتة.`
+                    : `You can free ${diskAdvice.totalReclaimableGb} GB by uninstalling games you finished.`}
+                </>
               )}
             </span>
           </div>
@@ -903,11 +931,11 @@ export const QueueBoard: React.FC<Props> = ({
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                ['active', 'الجدول النشط'],
-                ['up_next', 'التالي'],
-                ['on_hold', 'مؤجلة'],
-                ['completed', 'مختمة'],
-                ['dropped', 'متروكة'],
+                ['active', isAr ? 'الجدول النشط' : 'Active schedule'],
+                ['up_next', isAr ? 'التالي' : 'Up next'],
+                ['on_hold', isAr ? 'مؤجلة' : 'On hold'],
+                ['completed', isAr ? 'مختمة' : 'Completed'],
+                ['dropped', isAr ? 'متروكة' : 'Dropped'],
               ] as const
             ).map(([key, label]) => {
               const active = filterStatus === key;
@@ -941,15 +969,15 @@ export const QueueBoard: React.FC<Props> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ابحث بالاسم..."
+                placeholder={isAr ? 'ابحث بالاسم...' : 'Search by name...'}
                 className="w-32 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none"
               />
             </div>
 
             <QuestaSelect
               value={sortBy}
-              options={SORT_OPTIONS}
-              ariaLabel="طريقة ترتيب التختيمات"
+              options={inLanguage(SORT_OPTIONS, isAr)}
+              ariaLabel={isAr ? 'طريقة ترتيب التختيمات' : 'Sort order'}
               icon={<ArrowUpDown className="h-3.5 w-3.5" style={{ color: 'var(--khatma-accent)' }} />}
               onChange={(val) => setSortBy(val as SortKey)}
               className="min-w-[180px]"
@@ -968,7 +996,7 @@ export const QueueBoard: React.FC<Props> = ({
                   color: 'var(--khatma-accent)',
                 }}
               >
-                تثبيت الترتيب الآن
+                {isAr ? 'تثبيت الترتيب الآن' : 'Keep this order'}
               </button>
             )}
 
@@ -981,13 +1009,13 @@ export const QueueBoard: React.FC<Props> = ({
                   : 'border border-white/10 bg-[#0b0d14] text-slate-300'
               }`}
             >
-              المثبتة فقط
+              {isAr ? 'المثبتة فقط' : 'Installed only'}
             </button>
 
             <QuestaSelect
               value={selectedSeasonId}
               options={seasonFilterOptions}
-              ariaLabel="فلترة بالموسم"
+              ariaLabel={isAr ? 'فلترة بالموسم' : 'Filter by season'}
               onChange={setSelectedSeasonId}
               className="min-w-[116px]"
             />
@@ -996,22 +1024,31 @@ export const QueueBoard: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onSaveGames(undoSnapshot);
+                  // Only what the action changed: play time and notes may be newer than the snapshot
+                  const before = new Map(undoSnapshot.map((g) => [g.id, g]));
+                  onSaveGames(
+                    games.map((g) => {
+                      const old = before.get(g.id);
+                      return old
+                        ? { ...g, order: old.order, status: old.status, completedAt: old.completedAt }
+                        : g;
+                    })
+                  );
                   setUndoSnapshot(null);
                 }}
                 className="pressable inline-flex items-center gap-1 rounded-xl border border-amber-400/40 px-2.5 py-1.5 text-xs font-bold text-amber-300"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                تراجع
+                {isAr ? 'تراجع' : 'Undo'}
               </button>
             )}
 
             <div className="flex rounded-xl border border-white/10 bg-[#0b0d14] p-0.5">
               {(
                 [
-                  ['list', 'عرض قائمة', <List className="h-3.5 w-3.5" key="l" />],
-                  ['grid', 'شبكة أغلفة', <LayoutGrid className="h-3.5 w-3.5" key="g" />],
-                  ['kanban', 'لوحة المراحل', <Columns3 className="h-3.5 w-3.5" key="k" />],
+                  ['list', isAr ? 'عرض قائمة' : 'List', <List className="h-3.5 w-3.5" key="l" />],
+                  ['grid', isAr ? 'شبكة أغلفة' : 'Cover grid', <LayoutGrid className="h-3.5 w-3.5" key="g" />],
+                  ['kanban', isAr ? 'لوحة المراحل' : 'Stages board', <Columns3 className="h-3.5 w-3.5" key="k" />],
                 ] as const
               ).map(([mode, label, icon]) => (
                 <button
@@ -1051,7 +1088,7 @@ export const QueueBoard: React.FC<Props> = ({
               style={{ color: 'var(--khatma-accent)' }}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              تنويع ذكي (Anti-Burnout)
+              {isAr ? 'تنويع ذكي (Anti-Burnout)' : 'Smart mix (Anti-Burnout)'}
             </button>
 
             <button
@@ -1060,7 +1097,7 @@ export const QueueBoard: React.FC<Props> = ({
               className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#0b0d14] px-3 py-1.5 font-semibold text-slate-200 hover:border-white/30"
             >
               <Plus className="h-3.5 w-3.5" style={{ color: 'var(--khatma-accent)' }} />
-              لعبة يدوية
+              {isAr ? 'لعبة يدوية' : 'Add a game'}
             </button>
 
             <button
@@ -1069,13 +1106,13 @@ export const QueueBoard: React.FC<Props> = ({
               className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#0b0d14] px-3 py-1.5 font-semibold text-slate-200 hover:border-white/30"
             >
               <Tag className="h-3.5 w-3.5 text-amber-400" />
-              موسم تحدي جديد
+              {isAr ? 'موسم تحدي جديد' : 'New challenge season'}
             </button>
           </div>
 
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-slate-400 tabular-nums">
-              {visibleGames.length} لعبة
+              {isAr ? `${visibleGames.length} لعبة` : `${visibleGames.length} games`}
             </span>
             <button
               type="button"
@@ -1083,7 +1120,7 @@ export const QueueBoard: React.FC<Props> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0b0d14] px-3 py-1.5 font-semibold text-slate-200 hover:border-white/30"
             >
               <Calendar className="h-3.5 w-3.5" style={{ color: 'var(--khatma-accent)' }} />
-              تصدير التقويم (.ics)
+              {isAr ? 'تصدير التقويم (.ics)' : 'Export calendar (.ics)'}
             </button>
           </div>
         </div>
@@ -1105,17 +1142,16 @@ export const QueueBoard: React.FC<Props> = ({
                     type="text"
                     value={newGameTitle}
                     onChange={(e) => setNewGameTitle(e.target.value)}
-                    placeholder="اسم اللعبة (خارج Steam أو يدوية)..."
+                    placeholder={isAr ? 'اسم اللعبة (خارج Steam أو يدوية)...' : 'Game name (outside Steam)...'}
                     className="flex-1 bg-transparent px-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
                   />
-                  <input
-                    type="number"
+                  <NumberField
                     min={1}
                     max={300}
                     value={newGameHours}
-                    onChange={(e) => setNewGameHours(Number(e.target.value) || 10)}
+                    onCommit={setNewGameHours}
                     className="w-14 rounded-lg border border-white/10 bg-[#12151f] px-2 py-1 text-center text-xs text-white tabular-nums"
-                    title="ساعات التختيم المقدرة"
+                    title={isAr ? 'ساعات التختيم المقدرة' : 'Estimated hours to finish'}
                   />
                   <button
                     type="submit"
@@ -1125,7 +1161,7 @@ export const QueueBoard: React.FC<Props> = ({
                       color: 'var(--khatma-accent-fg)',
                     }}
                   >
-                    إضافة
+                    {isAr ? 'إضافة' : 'Add'}
                   </button>
                 </form>
               )}
@@ -1136,7 +1172,7 @@ export const QueueBoard: React.FC<Props> = ({
                     type="text"
                     value={newSeasonName}
                     onChange={(e) => setNewSeasonName(e.target.value)}
-                    placeholder="اسم الموسم (مثال: موسم ألعاب السولز)..."
+                    placeholder={isAr ? 'اسم الموسم (مثال: موسم ألعاب السولز)...' : 'Season name (e.g. Souls season)...'}
                     className="flex-1 bg-transparent px-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
                   />
                   <button
@@ -1144,7 +1180,7 @@ export const QueueBoard: React.FC<Props> = ({
                     onClick={handleCreateSeason}
                     className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
                   >
-                    حفظ الموسم
+                    {isAr ? 'حفظ الموسم' : 'Save season'}
                   </button>
                 </div>
               )}
@@ -1172,7 +1208,7 @@ export const QueueBoard: React.FC<Props> = ({
               >
                 {selectedIds.size}
               </span>
-              ألعاب محددة
+              {isAr ? 'ألعاب محددة' : 'games selected'}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1186,7 +1222,7 @@ export const QueueBoard: React.FC<Props> = ({
                 }}
               >
                 <ArrowUpToLine className="h-3.5 w-3.5" />
-                رفع للأعلى
+                {isAr ? 'رفع للأعلى' : 'Move to top'}
               </button>
 
               <button
@@ -1195,14 +1231,14 @@ export const QueueBoard: React.FC<Props> = ({
                 className="pressable inline-flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 font-black text-slate-950 hover:bg-amber-300"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                ختم المحدد
+                {isAr ? 'ختم المحدد' : 'Mark completed'}
               </button>
 
               {seasons.length > 0 && (
                 <QuestaSelect
                   value=""
                   options={batchSeasonOptions}
-                  ariaLabel="نقل لموسم"
+                  ariaLabel={isAr ? 'نقل لموسم' : 'Move to season'}
                   onChange={handleBatchAssignSeason}
                   className="min-w-[140px]"
                 />
@@ -1218,7 +1254,7 @@ export const QueueBoard: React.FC<Props> = ({
                   className="pressable inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 font-bold text-amber-200 hover:bg-amber-400/20"
                 >
                   <MinusCircle className="h-3.5 w-3.5" />
-                  إزالة من الجدول
+                  {isAr ? 'إزالة من الجدول' : 'Remove from schedule'}
                 </button>
               )}
 
@@ -1229,7 +1265,7 @@ export const QueueBoard: React.FC<Props> = ({
                   className="pressable inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 font-bold text-rose-200 hover:bg-rose-500/25"
                 >
                   <EyeOff className="h-3.5 w-3.5" />
-                  إخفاء المحدد
+                  {isAr ? 'إخفاء المحدد' : 'Hide selected'}
                 </button>
               )}
 
@@ -1237,7 +1273,7 @@ export const QueueBoard: React.FC<Props> = ({
                 type="button"
                 onClick={() => setSelectedIds(new Set())}
                 className="rounded-xl p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
-                aria-label="إلغاء التحديد"
+                aria-label={isAr ? 'إلغاء التحديد' : 'Clear selection'}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1281,7 +1317,7 @@ export const QueueBoard: React.FC<Props> = ({
                           <p className="truncate text-xs font-bold text-white">{game.title}</p>
                           <p className="text-[10px] text-slate-400 tabular-nums">
                             {sched ? `${sched.rank} • ` : ''}
-                            باقي ~{rem} س
+                            {isAr ? `باقي ~${rem} س` : `~${rem} h left`}
                           </p>
                         </div>
                       </button>
@@ -1297,7 +1333,7 @@ export const QueueBoard: React.FC<Props> = ({
                               color: 'var(--khatma-accent)',
                             }}
                           >
-                            ابدأها الآن
+                            {isAr ? 'ابدأها الآن' : 'Start now'}
                           </button>
                         )}
                         {col.key !== 'on_hold' && (
@@ -1306,7 +1342,7 @@ export const QueueBoard: React.FC<Props> = ({
                             onClick={() => updateGameStatus(game.id, 'on_hold')}
                             className="rounded-md bg-white/[0.05] px-2 py-1 text-[10px] text-slate-300 hover:bg-white/10"
                           >
-                            تأجيل
+                            {isAr ? 'تأجيل' : 'Put on hold'}
                           </button>
                         )}
                       </div>
@@ -1314,7 +1350,7 @@ export const QueueBoard: React.FC<Props> = ({
                   );
                 })}
                 {col.items.length === 0 && (
-                  <p className="py-6 text-center text-[11px] text-slate-500">لا توجد ألعاب هنا</p>
+                  <p className="py-6 text-center text-[11px] text-slate-500">{isAr ? 'لا توجد ألعاب هنا' : 'No games here'}</p>
                 )}
               </div>
             </div>
@@ -1342,6 +1378,7 @@ export const QueueBoard: React.FC<Props> = ({
                       game={game}
                       rankLabel={sched ? `${sched.rank}` : '—'}
                       etaDate={sched ? formatDisplayDate(sched.projectedEndDate, language) : undefined}
+                      isAr={isAr}
                       defaultStyle={defaultStyle}
                       selected={selectedIds.has(game.id)}
                       onToggleSelect={toggleSelect}
@@ -1367,6 +1404,7 @@ export const QueueBoard: React.FC<Props> = ({
                       game={game}
                       rankLabel={rankLabel}
                       etaDate={sched ? formatDisplayDate(sched.projectedEndDate, language) : undefined}
+                      isAr={isAr}
                       defaultStyle={defaultStyle}
                       selected={selectedIds.has(game.id)}
                       onToggleSelect={toggleSelect}
@@ -1393,7 +1431,9 @@ export const QueueBoard: React.FC<Props> = ({
                   }
                   className="pressable rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-bold text-slate-300 hover:border-white/25"
                 >
-                  عرض المزيد ({visibleGames.length - visibleCount} متبقية)
+                  {isAr
+                    ? `عرض المزيد (${visibleGames.length - visibleCount} متبقية)`
+                    : `Show more (${visibleGames.length - visibleCount} left)`}
                 </button>
               </div>
             )}
@@ -1412,12 +1452,12 @@ export const QueueBoard: React.FC<Props> = ({
                   </div>
                   <div className="max-w-md space-y-1.5">
                     <h3 className="text-base font-black text-white">
-                      {language === 'ar'
+                      {isAr
                         ? 'جدول التختيم نظيف وجاهز لاختياراتك'
                         : 'Your Completion Schedule is clean and ready'}
                     </h3>
                     <p className="text-xs leading-relaxed text-slate-400">
-                      {language === 'ar'
+                      {isAr
                         ? `كل ألعابك${totalLibraryCount ? ` (${totalLibraryCount} لعبة)` : ''} محفوظة في قسم «مكتبة الألعاب». اختر ما تريد تختيمه الآن أو ابدأ بخطة ذكية من 5 ألعاب.`
                         : `All your games${totalLibraryCount ? ` (${totalLibraryCount})` : ''} live in Games Library. Pick titles to play next or generate a smart 5-game starter plan.`}
                     </p>
@@ -1433,7 +1473,7 @@ export const QueueBoard: React.FC<Props> = ({
                       }}
                     >
                       <Library className="h-4 w-4" />
-                      {language === 'ar' ? 'اختيار ألعاب من مكتبتي' : 'Pick from My Library'}
+                      {isAr ? 'اختيار ألعاب من مكتبتي' : 'Pick from My Library'}
                     </button>
                     <button
                       type="button"
@@ -1441,13 +1481,13 @@ export const QueueBoard: React.FC<Props> = ({
                       className="pressable inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2.5 text-xs font-bold text-white hover:border-white/30"
                     >
                       <Sparkles className="h-4 w-4" style={{ color: 'var(--khatma-accent)' }} />
-                      {language === 'ar' ? 'اقترح لي خطة من 5 ألعاب' : 'Suggest a 5-Game Plan'}
+                      {isAr ? 'اقترح لي خطة من 5 ألعاب' : 'Suggest a 5-Game Plan'}
                     </button>
                   </div>
                 </div>
               ) : (
                 <div className="rounded-2xl border border-dashed border-white/10 p-8 text-center text-xs text-slate-400">
-                  لا توجد ألعاب مطابقة لخيارات الفلترة الحالية.
+                  {isAr ? 'لا توجد ألعاب مطابقة لخيارات الفلترة الحالية.' : 'No games match these filters.'}
                 </div>
               )
             )}
@@ -1468,7 +1508,9 @@ export const QueueBoard: React.FC<Props> = ({
                     className="text-[11px] font-bold tabular-nums"
                     style={{ color: 'var(--khatma-accent)' }}
                   >
-                    باقي ~{getRemainingHours(activeDragGame, defaultStyle)} ساعة
+                    {isAr
+                      ? `باقي ~${getRemainingHours(activeDragGame, defaultStyle)} ساعة`
+                      : `~${getRemainingHours(activeDragGame, defaultStyle)} h left`}
                   </p>
                 </div>
               </div>

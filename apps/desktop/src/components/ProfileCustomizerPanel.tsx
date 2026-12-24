@@ -3,6 +3,7 @@ import {
   DndContext,
   PointerSensor,
   closestCenter,
+  KeyboardSensor,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -10,10 +11,12 @@ import {
 import {
   SortableContext,
   arrayMove,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { errorText } from '../lib/errorText.js';
 import { motion } from 'motion/react';
 import {
   Check,
@@ -188,7 +191,15 @@ const SortableModuleRow: React.FC<{
           <button
             type="button"
             onClick={() => onUpdate({ enabled: !mod.enabled })}
-            aria-label={mod.enabled ? 'إخفاء القسم' : 'إظهار القسم'}
+            aria-label={
+              mod.enabled
+                ? isAr
+                  ? 'إخفاء القسم'
+                  : 'Hide section'
+                : isAr
+                  ? 'إظهار القسم'
+                  : 'Show section'
+            }
             className={`rounded-lg p-1.5 transition-colors ${
               mod.enabled
                 ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
@@ -310,6 +321,7 @@ const SortableModuleRow: React.FC<{
                       const next = (mod.links ?? []).filter((_, i) => i !== idx);
                       onUpdate({ links: next });
                     }}
+                    aria-label={isAr ? 'حذف الرابط' : 'Remove link'}
                     className="p-1 text-slate-400 hover:text-rose-300"
                   >
                     <X className="h-3 w-3" />
@@ -351,7 +363,10 @@ export const ProfileCustomizerPanel: React.FC<Props> = ({
   const [addModType, setAddModType] = useState<ProfileModuleType>('questa_custom_text');
   const [statusMsg, setStatusMsg] = useState('');
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   if (!open) return null;
 
@@ -580,7 +595,7 @@ export const ProfileCustomizerPanel: React.FC<Props> = ({
                         setStatusMsg(isAr ? 'تم رفع الخلفية المخصصة!' : 'Custom background uploaded!');
                       }
                     } catch (err) {
-                      setStatusMsg(String(err));
+                      setStatusMsg(errorText(err));
                     }
                   }}
                   className="pressable flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] py-2 text-[11px] font-bold text-white hover:border-white/35"
@@ -746,8 +761,12 @@ export const ProfileCustomizerPanel: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    const dataUrl = await onPickAvatar();
-                    if (dataUrl) patch({ avatarSource: 'custom', customAvatarUrl: dataUrl });
+                    try {
+                      const dataUrl = await onPickAvatar();
+                      if (dataUrl) patch({ avatarSource: 'custom', customAvatarUrl: dataUrl });
+                    } catch (err) {
+                      setStatusMsg(errorText(err));
+                    }
                   }}
                   className={`rounded-xl border py-2 text-[11px] font-bold ${
                     config.avatarSource === 'custom'
@@ -1016,7 +1035,10 @@ export const ProfileCustomizerPanel: React.FC<Props> = ({
                           onPickBanner={
                             mod.type === 'questa_custom_banner'
                               ? async () => {
-                                  const picked = await onPickMedia();
+                                  const picked = await onPickMedia().catch((err) => {
+                                    setStatusMsg(errorText(err));
+                                    return null;
+                                  });
                                   if (picked) {
                                     patch({
                                       modules: config.modules.map((m) =>

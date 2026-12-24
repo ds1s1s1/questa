@@ -21,6 +21,7 @@ import type { AppSettings, UserProfile } from '@khatma/shared';
 import type { SecretStatusDto } from '../types/global.js';
 import { errorText } from '../lib/errorText.js';
 import { profileFromSteam } from '../lib/steamProfile.js';
+import { useDialog } from '../lib/useDialog.js';
 import { QuestaLogo } from './BrandMark.js';
 
 interface Props {
@@ -80,6 +81,8 @@ export const OnboardingWizard: React.FC<Props> = ({
   const [statusMsg, setStatusMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const dialog = useDialog(open, () => {});
+
   if (!open) return null;
 
   const isAr = draftSettings.language === 'ar';
@@ -97,7 +100,7 @@ export const OnboardingWizard: React.FC<Props> = ({
           : `Imported ${res.games.length} games (hidden & tools excluded).`
       );
     } catch (err) {
-      setStatusMsg(String(err));
+      setStatusMsg(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -132,7 +135,7 @@ export const OnboardingWizard: React.FC<Props> = ({
           : `Synced ${sp.personaName} (Lv ${sp.steamLevel} • ${sp.ownedGamesCount} Steam games)!`
       );
     } catch (err) {
-      setStatusMsg(String(err));
+      setStatusMsg(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -141,15 +144,18 @@ export const OnboardingWizard: React.FC<Props> = ({
   const handleFinish = async () => {
     setBusy(true);
     try {
+      let steamId = steamInput.trim();
+      if (steamId && !/^\d{17}$/.test(steamId) && window.khatma) {
+        if (steamApiKey.trim()) await window.khatma.saveSecrets({ steamApiKey: steamApiKey.trim() });
+        steamId = await window.khatma.resolveSteamId(steamId);
+      }
       await onComplete({
         profile: draftProfile,
-        settings: {
-          ...draftSettings,
-          steamId: steamInput || draftSettings.steamId,
-          onboardingCompleted: true,
-        },
+        settings: { ...draftSettings, steamId, onboardingCompleted: true },
         steamApiKey: steamApiKey.trim() || undefined,
       });
+    } catch (err) {
+      setStatusMsg(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -162,6 +168,9 @@ export const OnboardingWizard: React.FC<Props> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/85 p-4 backdrop-blur-md">
       <motion.div
+        {...dialog}
+        dir={isAr ? 'rtl' : 'ltr'}
+        aria-label={isAr ? 'إعداد كويستا' : 'Questa setup'}
         initial={{ opacity: 0, scale: 0.96, y: 14 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 360, damping: 30 }}
@@ -244,7 +253,7 @@ export const OnboardingWizard: React.FC<Props> = ({
                       key={lang}
                       type="button"
                       onClick={() => setDraftSettings({ ...draftSettings, language: lang })}
-                      className={`rounded-2xl border p-4 text-right transition ${
+                      className={`rounded-2xl border p-4 text-start transition ${
                         draftSettings.language === lang
                           ? 'border-cyan-400 bg-cyan-500/10'
                           : 'border-white/10 bg-black/30 hover:border-white/25'
@@ -388,7 +397,7 @@ export const OnboardingWizard: React.FC<Props> = ({
                       <label className="block space-y-1">
                         <span className="flex items-center gap-1 text-slate-300">
                           <KeyRound className="h-3.5 w-3.5 text-amber-400" />
-                          Steam Web API Key {secrets.hasSteamApiKey ? '(محفوظ ✓)' : ''}
+                          Steam Web API Key {secrets.hasSteamApiKey ? (isAr ? '(محفوظ ✓)' : '(saved ✓)') : ''}
                         </span>
                         <input
                           type="password"
@@ -448,7 +457,7 @@ export const OnboardingWizard: React.FC<Props> = ({
                         useSteamMirrorLayout: true,
                       })
                     }
-                    className={`rounded-2xl border p-4 text-right transition ${
+                    className={`rounded-2xl border p-4 text-start transition ${
                       draftProfile.avatarMode === 'steam'
                         ? 'border-cyan-400 bg-cyan-500/15'
                         : 'border-white/10 bg-black/30'
@@ -473,7 +482,7 @@ export const OnboardingWizard: React.FC<Props> = ({
                         avatarMode: 'custom',
                       })
                     }
-                    className={`rounded-2xl border p-4 text-right transition ${
+                    className={`rounded-2xl border p-4 text-start transition ${
                       draftProfile.avatarMode !== 'steam'
                         ? 'border-amber-400 bg-amber-500/15'
                         : 'border-white/10 bg-black/30'
@@ -511,7 +520,9 @@ export const OnboardingWizard: React.FC<Props> = ({
                         </p>
                         <p className="text-xs text-cyan-300 tabular-nums">
                           {draftProfile.steamLevel
-                            ? `Level ${draftProfile.steamLevel} • ${draftProfile.steamOwnedGamesCount ?? 0} لعبة`
+                            ? isAr
+                              ? `المستوى ${draftProfile.steamLevel} • ${draftProfile.steamOwnedGamesCount ?? 0} لعبة`
+                              : `Level ${draftProfile.steamLevel} • ${draftProfile.steamOwnedGamesCount ?? 0} games`
                             : isAr
                               ? 'اضغط جلب لسحب بيانات ومكتبة Steam'
                               : 'Click fetch to sync Steam profile & library'}
@@ -551,7 +562,7 @@ export const OnboardingWizard: React.FC<Props> = ({
                             const dataUrl = await window.khatma?.pickAvatarDataUrl();
                             if (dataUrl) setDraftProfile({ ...draftProfile, avatarUrl: dataUrl });
                           } catch (err) {
-                            setStatusMsg(String(err));
+                            setStatusMsg(errorText(err));
                           }
                         }}
                         className="inline-flex items-center gap-1.5 rounded-2xl border border-dashed border-white/25 px-3.5 py-3 text-xs font-bold text-slate-200 hover:border-cyan-400"
@@ -600,7 +611,7 @@ export const OnboardingWizard: React.FC<Props> = ({
                   <label className="rounded-2xl border border-white/10 bg-black/35 p-4 text-xs">
                     <div className="flex justify-between font-bold text-white">
                       <span>{isAr ? 'أيام الأسبوع (ساعة/يوم)' : 'Weekdays (hrs/day)'}</span>
-                      <span className="text-cyan-300 tabular-nums">{draftSettings.budget.weekdayHours}س</span>
+                      <span className="text-cyan-300 tabular-nums">{draftSettings.budget.weekdayHours} {isAr ? 'س' : 'h'}</span>
                     </div>
                     <input
                       type="range"
@@ -611,7 +622,11 @@ export const OnboardingWizard: React.FC<Props> = ({
                       onChange={(e) =>
                         setDraftSettings({
                           ...draftSettings,
-                          budget: { ...draftSettings.budget, weekdayHours: Number(e.target.value) },
+                          budget: {
+                            ...draftSettings.budget,
+                            weekdayHours: Number(e.target.value),
+                            dailyHours: undefined, // or the per-day hours from Settings would win
+                          },
                         })
                       }
                       className="mt-3 w-full accent-cyan-400"
@@ -620,7 +635,7 @@ export const OnboardingWizard: React.FC<Props> = ({
                   <label className="rounded-2xl border border-white/10 bg-black/35 p-4 text-xs">
                     <div className="flex justify-between font-bold text-white">
                       <span>{isAr ? 'نهاية الأسبوع (ساعة/يوم)' : 'Weekend (hrs/day)'}</span>
-                      <span className="text-amber-300 tabular-nums">{draftSettings.budget.weekendHours}س</span>
+                      <span className="text-amber-300 tabular-nums">{draftSettings.budget.weekendHours} {isAr ? 'س' : 'h'}</span>
                     </div>
                     <input
                       type="range"
@@ -631,7 +646,11 @@ export const OnboardingWizard: React.FC<Props> = ({
                       onChange={(e) =>
                         setDraftSettings({
                           ...draftSettings,
-                          budget: { ...draftSettings.budget, weekendHours: Number(e.target.value) },
+                          budget: {
+                            ...draftSettings.budget,
+                            weekendHours: Number(e.target.value),
+                            dailyHours: undefined,
+                          },
                         })
                       }
                       className="mt-3 w-full accent-amber-400"

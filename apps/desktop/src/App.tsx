@@ -8,6 +8,7 @@ import {
   generateScheduleIcs,
   getDailyHours,
   isGameInSchedule,
+  localDateKey,
   suggestStarterSchedule,
   type AchievementItem,
   type AppSettings,
@@ -24,6 +25,8 @@ import {
 import { applyThemeToDocument, QUESTA_THEMES } from './lib/themes.js';
 import { errorText } from './lib/errorText.js';
 import { profileFromSteam } from './lib/steamProfile.js';
+import { useDialog } from './lib/useDialog.js';
+import { NumberField } from './components/NumberField.js';
 import { Sidebar, type TabKey } from './components/Sidebar.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { GameInspectorDrawer } from './components/GameInspectorDrawer.js';
@@ -136,6 +139,40 @@ export const App: React.FC = () => {
   const [firebaseUserEmail, setFirebaseUserEmail] = useState<string | null>(null);
   const [gamepadActive, setGamepadActive] = useState(false);
   const quickNoteInputRef = useRef<HTMLInputElement | null>(null);
+  const [today, setToday] = useState(() => localDateKey(new Date()));
+  const completeDialog = useDialog(Boolean(completePromptGame), () => setCompletePromptGame(null));
+  const showError = useCallback((err: unknown) => setToast(errorText(err)), []);
+
+  // Notes are saved a moment after typing, so they must build on the newest list
+  const latestGames = useRef(games);
+  latestGames.current = games;
+
+  const persistGames = useCallback(async (next: GameItem[]) => {
+    latestGames.current = next;
+    setGames(next);
+    try {
+      await window.khatma?.saveGames(next);
+    } catch (err) {
+      showError(err);
+    }
+  }, [showError]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(''), 8000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // The app can stay open for days: move the schedule to the new day after midnight
+  useEffect(() => {
+    const refresh = () => setToday(localDateKey(new Date()));
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
 
   useEffect(() => {
     const init = async () => {
@@ -158,7 +195,7 @@ export const App: React.FC = () => {
         if (detected) setSettings((s) => ({ ...s, steamPath: detected }));
       }
     };
-    void init();
+    init().catch(showError);
 
     const unsubSession = window.khatma?.onSessionEnded((sess) => {
       setEndedSessionPrompt(sess);
@@ -352,23 +389,25 @@ export const App: React.FC = () => {
 
   const schedule = useMemo(
     () => calculateSchedule(games, settings.budget, new Date(), settings.defaultCompletionStyle),
-    [games, settings.budget, settings.defaultCompletionStyle]
+    [games, settings.budget, settings.defaultCompletionStyle, today]
   );
   const nowPlayingEntry = schedule[0];
+  const nowPlayingAppId = nowPlayingEntry?.game.appId;
+  useEffect(() => setAchievements([]), [nowPlayingAppId]);
   const sideSlotGame = useMemo(() => games.find((g) => g.status === 'side'), [games]);
   const isArabic = settings.language === 'ar';
   const todayBudgetHours = useMemo(
     () => getDailyHours(new Date().getDay(), settings.budget),
-    [settings.budget]
+    [settings.budget, today]
   );
 
   const launchSteam = useCallback((appId: number) => {
-    if (window.khatma?.launchSteamGame) {
-      void window.khatma.launchSteamGame(appId);
-    } else {
-      void window.khatma?.openExternal(`steam://run/${appId}`);
-    }
-  }, []);
+    window.khatma?.launchSteamGame(appId).catch(showError);
+  }, [showError]);
+
+  const openExternal = useCallback((url: string) => {
+    window.khatma?.openExternal(url).catch(showError);
+  }, [showError]);
 
   const handleSelectTheme = async (themeId: ThemeId) => {
     const next = { ...settings, theme: themeId };
@@ -394,7 +433,7 @@ export const App: React.FC = () => {
       return g;
     });
     await persistGames(next);
-    setToast(`تم التبديل: ${sideSlotGame.title} أصبحت في الخانة الأساسية.`);
+    setToast(isArabic ? `تم التبديل: ${sideSlotGame.title} أصبحت في الخانة الأساسية.` : `Swapped: ${sideSlotGame.title} is now your main game.`);
   };
 
   const handleChangePlaystyle = async (gameId: string, style: CompletionStyle) => {
@@ -442,25 +481,21 @@ export const App: React.FC = () => {
           : g
       )
     );
-    setToast(`تم تسجيل جلسة ${minutes} دقيقة للعبة ${game.title}.`);
+    setToast(isArabic ? `تم تسجيل جلسة ${minutes} دقيقة للعبة ${game.title}.` : `Logged ${minutes} min for ${game.title}.`);
   };
 
-  const persistGames = useCallback(async (next: GameItem[]) => {
-    setGames(next);
-    if (window.khatma) await window.khatma.saveGames(next);
-  }, []);
 
   const handleScanLocal = async () => {
     if (!window.khatma) {
-      setToast('وضع المعاينة: مسح Steam المحلي يعمل داخل تطبيق Electron على جهازك.');
+      setToast(isArabic ? 'وضع المعاينة: مسح Steam المحلي يعمل داخل تطبيق Electron على جهازك.' : 'Preview mode: scanning local Steam only works in the desktop app.');
       return;
     }
     try {
       const res = await window.khatma.scanSteamLocal();
       setGames(res.games);
-      setToast(`تم مسح Steam المحلي: +${res.addedCount} لعبة جديدة، ${res.updatedCount} محدثة.`);
+      setToast(isArabic ? `تم مسح Steam المحلي: +${res.addedCount} لعبة جديدة، ${res.updatedCount} محدثة.` : `Local Steam scanned: +${res.addedCount} new, ${res.updatedCount} updated.`);
     } catch (err) {
-      setToast(String(err));
+      showError(err);
     }
   };
 
@@ -470,12 +505,12 @@ export const App: React.FC = () => {
       return;
     }
     try {
-      setToast('جاري مزامنة مكتبة Steam عبر API...');
+      setToast(isArabic ? 'جاري مزامنة مكتبة Steam عبر API...' : 'Syncing your Steam library...');
       const res = await window.khatma.syncSteamApi();
       setGames(res.games);
-      setToast(`تمت مزامنة Steam API: +${res.addedCount} لعبة جديدة، ${res.updatedCount} محدثة.`);
+      setToast(isArabic ? `تمت مزامنة Steam API: +${res.addedCount} لعبة جديدة، ${res.updatedCount} محدثة.` : `Steam library synced: +${res.addedCount} new, ${res.updatedCount} updated.`);
     } catch (err) {
-      setToast(String(err));
+      showError(err);
     }
   };
 
@@ -538,8 +573,8 @@ export const App: React.FC = () => {
     await persistGames(games.filter((g) => !targetIds.has(g.id)));
     setToast(
       targets.length === 1
-        ? `تم إخفاء ${targets[0].title} من المكتبة.`
-        : `تم إخفاء ${targets.length} ألعاب من المكتبة.`
+        ? isArabic ? `تم إخفاء ${targets[0].title} من المكتبة.` : `${targets[0].title} is hidden from the library.`
+        : isArabic ? `تم إخفاء ${targets.length} ألعاب من المكتبة.` : `${targets.length} games are hidden from the library.`
     );
   };
 
@@ -573,8 +608,8 @@ export const App: React.FC = () => {
     await persistGames(next);
     setToast(
       currentlyIn
-        ? `تمت إزالة ${target.title} من جدول التختيم (لا تزال في مكتبتك).`
-        : `تمت إضافة ${target.title} إلى جدول التختيم!`
+        ? isArabic ? `تمت إزالة ${target.title} من جدول التختيم (لا تزال في مكتبتك).` : `${target.title} left the schedule (it is still in your library).`
+        : isArabic ? `تمت إضافة ${target.title} إلى جدول التختيم!` : `${target.title} is in the schedule!`
     );
   };
 
@@ -608,8 +643,8 @@ export const App: React.FC = () => {
     await persistGames(next);
     setToast(
       inSchedule
-        ? `تمت إضافة ${gameIds.length} ألعاب إلى جدول التختيم!`
-        : `تمت إزالة ${gameIds.length} ألعاب من جدول التختيم.`
+        ? isArabic ? `تمت إضافة ${gameIds.length} ألعاب إلى جدول التختيم!` : `${gameIds.length} games added to the schedule!`
+        : isArabic ? `تمت إزالة ${gameIds.length} ألعاب من جدول التختيم.` : `${gameIds.length} games removed from the schedule.`
     );
   };
 
@@ -618,12 +653,12 @@ export const App: React.FC = () => {
     const next = suggestStarterSchedule(games, 5);
     const added = next.filter((g) => isGameInSchedule(g)).length - beforeCount;
     if (added <= 0) {
-      setToast('لا توجد ألعاب متاحة في المكتبة للاقتراح حالياً.');
+      setToast(isArabic ? 'لا توجد ألعاب متاحة في المكتبة للاقتراح حالياً.' : 'There are no games in the library to suggest right now.');
       return;
     }
     await persistGames(next);
     setTab('queue');
-    setToast(`تم تجهيز خطة متوازنة من ${added} ألعاب في جدول التختيم!`);
+    setToast(isArabic ? `تم تجهيز خطة متوازنة من ${added} ألعاب في جدول التختيم!` : `A balanced plan of ${added} games is ready in your schedule!`);
   };
 
   return (
@@ -654,7 +689,7 @@ export const App: React.FC = () => {
             className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1 text-[11px] text-slate-300 hover:border-cyan-400/50 hover:text-white"
           >
             <Search className="h-3 w-3 text-cyan-400" />
-            <span>بحث سريع أو أمر...</span>
+            <span>{isArabic ? 'بحث سريع أو أمر...' : 'Search or run a command...'}</span>
             <kbd className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
               Ctrl+K
             </kbd>
@@ -692,7 +727,7 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            aria-label="تبديل اللغة"
+            aria-label={isArabic ? 'Switch to English' : 'التبديل إلى العربية'}
             onClick={() =>
               void window.khatma
                 ?.saveSettings({
@@ -737,16 +772,17 @@ export const App: React.FC = () => {
             <AnimatePresence>
               {toast && (
                 <motion.div
+                  role="status"
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
-                  className={`khatma-glass flex items-center justify-between rounded-2xl border-[var(--khatma-accent)] px-4 py-2.5 text-xs text-slate-100 ${
+                  className={`khatma-glass flex items-center gap-3 justify-between rounded-2xl border-[var(--khatma-accent)] px-4 py-2.5 text-xs text-slate-100 ${
                     tab === 'social' ? 'fixed top-12 right-6 z-50 max-w-md shadow-2xl' : ''
                   }`}
                 >
                   <span>{toast}</span>
                   <button type="button" onClick={() => setToast('')} className="font-bold text-white">
-                    إغلاق
+                    {isArabic ? 'إغلاق' : 'Close'}
                   </button>
                 </motion.div>
               )}
@@ -757,7 +793,11 @@ export const App: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="flex items-center gap-2">
                     <NotebookPen className="h-4 w-4 text-emerald-400" />
-                    خلصت جلسة <b>{endedSessionPrompt.title}</b> ({endedSessionPrompt.durationMinutes} دقيقة) — وين وقفت؟
+                    <span>
+                      {isArabic ? 'خلصت جلسة' : 'You played'} <b>{endedSessionPrompt.title}</b> (
+                      {endedSessionPrompt.durationMinutes}{' '}
+                      {isArabic ? 'دقيقة) — وين وقفت؟' : 'min). Where did you stop?'}
+                    </span>
                   </span>
                   <div className="flex gap-2">
                     <button
@@ -769,14 +809,14 @@ export const App: React.FC = () => {
                       }}
                       className="pressable rounded-lg bg-amber-400 px-3 py-1.5 font-extrabold text-slate-950"
                     >
-                      ختمتها
+                      {isArabic ? 'ختمتها' : 'I finished it'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setEndedSessionPrompt(null)}
                       className="rounded-lg border border-white/10 bg-black/50 px-3 py-1.5 font-bold text-white"
                     >
-                      إغلاق
+                      {isArabic ? 'إغلاق' : 'Close'}
                     </button>
                   </div>
                 </div>
@@ -792,7 +832,7 @@ export const App: React.FC = () => {
                             : g
                         )
                       );
-                      setToast('تم حفظ ملاحظة وين وقفت بنجاح.');
+                      setToast(isArabic ? 'تم حفظ ملاحظة وين وقفت بنجاح.' : 'Your note is saved.');
                     }
                     setEndedSessionPrompt(null);
                   }}
@@ -802,14 +842,14 @@ export const App: React.FC = () => {
                     type="text"
                     value={endedSessionNote}
                     onChange={(e) => setEndedSessionNote(e.target.value)}
-                    placeholder="اكتب ملاحظة سريعة للجلسة القادمة (مثال: قبل بوابة الزعيم الثاني)..."
+                    placeholder={isArabic ? 'اكتب ملاحظة سريعة للجلسة القادمة (مثال: قبل بوابة الزعيم الثاني)...' : 'A quick note for next time (e.g. before the second boss gate)...'}
                     className="flex-1 rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:outline-none"
                   />
                   <button
                     type="submit"
                     className="pressable rounded-xl bg-emerald-400 px-3.5 py-2 font-black text-slate-950"
                   >
-                    حفظ الملاحظة
+                    {isArabic ? 'حفظ الملاحظة' : 'Save note'}
                   </button>
                 </form>
               </div>
@@ -835,6 +875,7 @@ export const App: React.FC = () => {
                 {tab === 'home' && (
                   <>
                     <NowPlayingHero
+                      key={nowPlayingEntry?.game.id}
                       nowPlayingEntry={nowPlayingEntry}
                       sideSlotGame={sideSlotGame}
                       language={settings.language}
@@ -847,7 +888,7 @@ export const App: React.FC = () => {
                       onCompleteGame={(game) => setCompletePromptGame(game)}
                       onUpdateWhereLeftOff={(gameId, note) =>
                         void persistGames(
-                          games.map((g) =>
+                          latestGames.current.map((g) =>
                             g.id === gameId
                               ? { ...g, whereLeftOff: note, updatedAt: new Date().toISOString() }
                               : g
@@ -862,6 +903,8 @@ export const App: React.FC = () => {
                         setLoadingAchievements(true);
                         try {
                           setAchievements(await window.khatma.fetchAchievements(appId));
+                        } catch (err) {
+                          showError(err);
                         } finally {
                           setLoadingAchievements(false);
                         }
@@ -872,10 +915,10 @@ export const App: React.FC = () => {
                           const updated = await window.khatma.enrichSteamGridDb(appId);
                           if (updated) {
                             setGames((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
-                            setToast('تم تحديث الغلاف عالي الدقة من SteamGridDB!');
+                            setToast(isArabic ? 'تم تحديث الغلاف عالي الدقة من SteamGridDB!' : 'High-resolution cover updated from SteamGridDB!');
                           }
                         } catch (err) {
-                          setToast(String(err));
+                          showError(err);
                         }
                       }}
                       onScanLocal={() => void handleScanLocal()}
@@ -899,8 +942,8 @@ export const App: React.FC = () => {
                         }}
                         onLaunchSteam={launchSteam}
                         onExportIcs={async (ics) => {
-                          if (await window.khatma?.exportIcsFile(ics)) {
-                            setToast('تم تصدير ملف التقويم (.ics) بنجاح.');
+                          if (await window.khatma?.exportIcsFile(ics).catch(showError)) {
+                            setToast(isArabic ? 'تم تصدير ملف التقويم (.ics) بنجاح.' : 'Calendar file (.ics) exported.');
                           }
                         }}
                         onCompleteGame={(game) => setCompletePromptGame(game)}
@@ -929,8 +972,8 @@ export const App: React.FC = () => {
                     }}
                     onLaunchSteam={launchSteam}
                     onExportIcs={async (ics) => {
-                      if (await window.khatma?.exportIcsFile(ics)) {
-                        setToast('تم تصدير ملف التقويم (.ics) بنجاح.');
+                      if (await window.khatma?.exportIcsFile(ics).catch(showError)) {
+                        setToast(isArabic ? 'تم تصدير ملف التقويم (.ics) بنجاح.' : 'Calendar file (.ics) exported.');
                       }
                     }}
                     onCompleteGame={(game) => setCompletePromptGame(game)}
@@ -961,13 +1004,16 @@ export const App: React.FC = () => {
                 {tab === 'discover' && (
                   <DiscoveryHub
                     games={games}
+                    language={settings.language}
                     defaultStyle={settings.defaultCompletionStyle}
-                    onApplySwipeResult={(nextGames, hiddenAppId) => {
-                      if (hiddenAppId) {
-                        const nextHidden = Array.from(new Set([...(settings.hiddenAppIds ?? []), hiddenAppId]));
-                        const nextSettings = { ...settings, hiddenAppIds: nextHidden };
+                    onApplySwipeResult={(nextGames, hiddenAppId, shownAppId) => {
+                      if (hiddenAppId || shownAppId) {
+                        const hidden = new Set(settings.hiddenAppIds ?? []);
+                        if (hiddenAppId) hidden.add(hiddenAppId);
+                        if (shownAppId) hidden.delete(shownAppId);
+                        const nextSettings = { ...settings, hiddenAppIds: Array.from(hidden) };
                         setSettings(nextSettings);
-                        void window.khatma?.saveSettings(nextSettings);
+                        window.khatma?.saveSettings(nextSettings).catch(showError);
                       }
                       void persistGames(nextGames);
                     }}
@@ -999,7 +1045,11 @@ export const App: React.FC = () => {
                               order: rankMap.get(g.id)!,
                               updatedAt: new Date().toISOString(),
                             }
-                          : g
+                          : {
+                              ...g,
+                              status: g.status === 'playing' ? ('up_next' as const) : g.status,
+                              order: g.order + ranked.length,
+                            }
                       );
                       void persistGames(next);
                       setTab('queue');
@@ -1022,7 +1072,7 @@ export const App: React.FC = () => {
                     lastSyncAt={settings.lastSyncAt}
                     onSaveProfile={async (next) => {
                       await handleSaveProfile(next);
-                      setToast('تم حفظ تصميم البروفايل.');
+                      setToast(isArabic ? 'تم حفظ تصميم البروفايل.' : 'Profile saved.');
                     }}
                     onFetchFriendSteamProfile={async (targetSteamId) => {
                       if (!window.khatma) return null;
@@ -1036,9 +1086,17 @@ export const App: React.FC = () => {
                         if (sp.games && sp.games.length > 0) {
                           setGames(sp.games);
                         }
-                        setToast(`تم تحديث بروفايل ${sp.personaName} من Steam طبق الأصل.`);
+                        if (sp.unavailable?.includes('ownedGamesCount')) {
+                          setToast(
+                            isArabic
+                              ? 'تم تحديث البروفايل، لكن Steam لم يشارك قائمة ألعابك. اجعل «تفاصيل اللعبة» عامة في إعدادات خصوصية Steam.'
+                              : 'Profile updated, but Steam did not share your game list. Set "Game details" to Public in your Steam privacy settings.'
+                          );
+                          return;
+                        }
+                        setToast(isArabic ? `تم تحديث بروفايل ${sp.personaName} من Steam طبق الأصل.` : `${sp.personaName} is up to date with Steam.`);
                       } catch (err) {
-                        setToast(String(err));
+                        showError(err);
                       }
                     }}
                     onPickLocalAvatar={async () =>
@@ -1048,31 +1106,41 @@ export const App: React.FC = () => {
                       window.khatma ? window.khatma.pickProfileMedia() : null
                     }
                     onApplyBackloggdMatches={(m) => void handleApplyBackloggdMatches(m)}
-                    onOpenExternal={(url) => void window.khatma?.openExternal(url)}
+                    onOpenExternal={openExternal}
                     onFetchBackloggdHtml={(u) =>
                       window.khatma ? window.khatma.fetchBackloggdProfile(u) : Promise.resolve('')
                     }
                     onSignInFirebase={async (mode) => {
                       if (!settings.firebaseConfig) return;
-                      const fbMod = await loadFirebaseSync();
-                      const user = await fbMod.signInFirebase(settings.firebaseConfig, mode);
-                      if (user) {
+                      try {
+                        const fbMod = await loadFirebaseSync();
+                        const user = await fbMod.signInFirebase(settings.firebaseConfig, mode);
+                        if (!user) return;
                         setFirebaseUserEmail(user.email || user.uid.slice(0, 8));
                         await fbMod.pushToFirestore(settings.firebaseConfig, user.uid, profile, games, seasons);
-                        setToast('تم الربط والمزامنة مع السحابة بنجاح!');
+                        setToast(isArabic ? 'تم الربط والمزامنة مع السحابة بنجاح!' : 'Signed in and synced with the cloud!');
+                      } catch (err) {
+                        showError(err);
                       }
                     }}
                     onPushSync={async () => {
                       const fb = settings.firebaseConfig;
                       if (!fb) return;
-                      const fbMod = await loadFirebaseSync();
-                      const user = fbMod.getCurrentFirebaseUser(fb);
-                      if (!user) return;
-                      await fbMod.pushToFirestore(fb, user.uid, profile, games, seasons);
-                      const updatedSettings = { ...settings, lastSyncAt: new Date().toISOString() };
-                      setSettings(updatedSettings);
-                      await window.khatma?.saveSettings(updatedSettings);
-                      setToast('تمت مزامنة التغييرات مع الموقع!');
+                      try {
+                        const fbMod = await loadFirebaseSync();
+                        const user = await fbMod.getCurrentFirebaseUser(fb);
+                        if (!user) {
+                          setToast(isArabic ? 'سجّل الدخول أولًا.' : 'Sign in first.');
+                          return;
+                        }
+                        await fbMod.pushToFirestore(fb, user.uid, profile, games, seasons);
+                        const updatedSettings = { ...settings, lastSyncAt: new Date().toISOString() };
+                        setSettings(updatedSettings);
+                        await window.khatma?.saveSettings(updatedSettings);
+                        setToast(isArabic ? 'تمت مزامنة التغييرات مع الموقع!' : 'Your changes are synced to the website!');
+                      } catch (err) {
+                        showError(err);
+                      }
                     }}
                     onRefreshFriends={async () => {
                       if (!window.khatma || !settings.firebaseConfig) {
@@ -1097,11 +1165,11 @@ export const App: React.FC = () => {
                         setFriends(matched);
                         setToast(
                           matched.length > 0
-                            ? `تم العثور على ${matched.length} من أخوياك على كويستا.`
-                            : 'لم ينضم أي صديق من Steam إلى كويستا بعد.'
+                            ? isArabic ? `تم العثور على ${matched.length} من أخوياك على كويستا.` : `Found ${matched.length} of your friends on Questa.`
+                            : isArabic ? 'لم ينضم أي صديق من Steam إلى كويستا بعد.' : 'None of your Steam friends use Questa yet.'
                         );
                       } catch (err) {
-                        setToast(String(err));
+                        showError(err);
                       }
                     }}
                   />
@@ -1114,15 +1182,19 @@ export const App: React.FC = () => {
                     screenshots={screenshots}
                     settings={settings}
                     onScanScreenshots={async () => {
-                      if (window.khatma) setScreenshots(await window.khatma.scanScreenshots());
+                      try {
+                        if (window.khatma) setScreenshots(await window.khatma.scanScreenshots());
+                      } catch (err) {
+                        showError(err);
+                      }
                     }}
-                    onOpenExternal={(url) => void window.khatma?.openExternal(url)}
+                    onOpenExternal={openExternal}
                     onOpenCompletionCard={(target) => setCardTarget(target)}
                     onUseWishlistPermit={async () => {
                       const next = { ...settings, wishlistPermitsUsed: settings.wishlistPermitsUsed + 1 };
                       setSettings(next);
                       await window.khatma?.saveSettings(next);
-                      setToast('تم استخدام تصريح شراء! استمتع بلعبتك الجديدة.');
+                      setToast(isArabic ? 'تم استخدام تصريح شراء! استمتع بلعبتك الجديدة.' : 'Purchase permit used! Enjoy your new game.');
                     }}
                   />
                 )}
@@ -1138,6 +1210,7 @@ export const App: React.FC = () => {
         open={commandOpen}
         games={games}
         currentTheme={settings.theme}
+        language={settings.language}
         defaultStyle={settings.defaultCompletionStyle}
         onClose={() => setCommandOpen(false)}
         onLaunchSteam={launchSteam}
@@ -1149,73 +1222,81 @@ export const App: React.FC = () => {
           if (action === 'syncApi') void handleSyncSteamApi();
           if (action === 'antiBurnout') void persistGames(applyAntiBurnoutOrder(games));
           if (action === 'discover') setTab('discover');
-          if (action === 'exportIcs') void window.khatma?.exportIcsFile(generateScheduleIcs(schedule));
+          if (action === 'exportIcs') {
+            window.khatma?.exportIcsFile(generateScheduleIcs(schedule)).catch(showError);
+          }
           if (action === 'settings') setSettingsOpen(true);
         }}
       />
 
       <GameInspectorDrawer
         game={inspectedGame}
+        language={settings.language}
         seasons={seasons}
         onClose={() => setInspectedGame(null)}
         onUpdateGame={(updated) => {
-          setInspectedGame(updated);
-          void persistGames(games.map((g) => (g.id === updated.id ? updated : g)));
+          setInspectedGame((curr) => (curr?.id === updated.id ? updated : curr));
+          void persistGames(latestGames.current.map((g) => (g.id === updated.id ? updated : g)));
         }}
         onDeleteGame={async (id) => {
-          setGames(games.filter((g) => g.id !== id));
-          await window.khatma?.deleteGame(id);
+          try {
+            await window.khatma?.deleteGame(id);
+            setGames((prev) => prev.filter((g) => g.id !== id));
+          } catch (err) {
+            showError(err);
+          }
         }}
         onLaunchSteam={launchSteam}
         onEnrichCover={async (appId) => {
-          const updated = await window.khatma?.enrichSteamGridDb(appId);
+          const updated = await window.khatma?.enrichSteamGridDb(appId).catch(showError);
           if (updated) {
             setInspectedGame(updated);
             setGames((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
           }
         }}
         onRefreshHltb={async (gameId) => {
-          const updated = await window.khatma?.refreshGameHltb(gameId);
+          const updated = await window.khatma?.refreshGameHltb(gameId).catch(showError);
           if (updated) {
             setInspectedGame(updated);
             setGames((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
-            setToast(`تم تحديث تقدير HLTB للعبة ${updated.title}.`);
+            setToast(isArabic ? `تم تحديث تقدير HLTB للعبة ${updated.title}.` : `HLTB estimate updated for ${updated.title}.`);
           }
         }}
-        onOpenExternal={(url) => void window.khatma?.openExternal(url)}
+        onOpenExternal={openExternal}
         onCompleteGame={(game) => setCompletePromptGame(game)}
       />
 
       {completePromptGame && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
           <motion.div
+            {...completeDialog}
+            aria-label={isArabic ? 'تسجيل التختيم' : 'Record a completion'}
             initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
             className="khatma-glass w-full max-w-md rounded-3xl border-amber-500/40 p-6"
           >
             <h3 className="text-lg font-black text-white">
-              ألف مبروك تختيم {completePromptGame.title}
+              {isArabic ? 'ألف مبروك تختيم' : 'Congratulations on finishing'} {completePromptGame.title}
             </h3>
             <div className="mt-4 space-y-3 text-xs">
               <label className="block space-y-1">
-                <span className="text-slate-300">تقييمك (من 10)</span>
-                <input
-                  type="number"
+                <span className="text-slate-300">{isArabic ? 'تقييمك (من 10)' : 'Your rating (out of 10)'}</span>
+                <NumberField
                   min={1}
                   max={10}
                   step={0.5}
                   value={completeRating}
-                  onChange={(e) => setCompleteRating(Number(e.target.value) || 9)}
+                  onCommit={setCompleteRating}
                   className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-white"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-slate-300">جملة ذكرى لتختيمك</span>
+                <span className="text-slate-300">{isArabic ? 'جملة ذكرى لتختيمك' : 'One line to remember it by'}</span>
                 <textarea
                   rows={2}
                   value={completeMemory}
                   onChange={(e) => setCompleteMemory(e.target.value)}
-                  placeholder="أفضل لحظة أو زعيم في اللعبة..."
+                  placeholder={isArabic ? 'أفضل لحظة أو زعيم في اللعبة...' : 'Best moment or boss in the game...'}
                   className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-white"
                 />
               </label>
@@ -1226,14 +1307,14 @@ export const App: React.FC = () => {
                 onClick={() => setCompletePromptGame(null)}
                 className="rounded-xl border border-white/10 px-4 py-2 text-xs text-slate-300"
               >
-                إلغاء
+                {isArabic ? 'إلغاء' : 'Cancel'}
               </button>
               <button
                 type="button"
                 onClick={() => void handleConfirmComplete()}
                 className="rounded-xl bg-amber-400 px-5 py-2 text-xs font-extrabold text-slate-950"
               >
-                حفظ وإصدار شهادة التختيم
+                {isArabic ? 'حفظ وإصدار شهادة التختيم' : 'Save and create the certificate'}
               </button>
             </div>
           </motion.div>
@@ -1275,19 +1356,22 @@ export const App: React.FC = () => {
           onBrowseSteamPath={async () =>
             window.khatma ? window.khatma.browseSteamPath() : null
           }
-          onOpenExternal={(url) => void window.khatma?.openExternal(url)}
+          onOpenExternal={openExternal}
           onExportBackup={async (pass) =>
             window.khatma ? window.khatma.exportEncryptedBackup(pass) : false
           }
           onImportBackup={async (pass) => {
-            if (!window.khatma) return;
+            if (!window.khatma) return false;
             const restored = await window.khatma.importEncryptedBackup(pass);
             if (restored) {
-              setGames(restored.games);
-              setSeasons(restored.seasons);
-              setSessions(restored.sessions);
-              setProfile(restored.profile);
+              const state = await window.khatma.getState();
+              setGames(state.games);
+              setSeasons(state.seasons);
+              setSessions(state.sessions);
+              setProfile(state.profile);
+              setSettings(state.settings);
             }
+            return Boolean(restored);
           }}
         />
 
@@ -1296,7 +1380,7 @@ export const App: React.FC = () => {
         profile={profile}
         settings={settings}
         secrets={secrets}
-        onOpenExternal={(url) => void window.khatma?.openExternal(url)}
+        onOpenExternal={openExternal}
         onSkip={async () => {
           const next = { ...settings, onboardingCompleted: true };
           setSettings(next);
@@ -1316,7 +1400,7 @@ export const App: React.FC = () => {
             setGames(state.games);
           }
           setOnboardingOpen(false);
-          setToast('تم إعداد حسابك في كويستا بنجاح!');
+          setToast(isArabic ? 'تم إعداد حسابك في كويستا بنجاح!' : 'Your Questa account is ready!');
         }}
       />
       </Suspense>

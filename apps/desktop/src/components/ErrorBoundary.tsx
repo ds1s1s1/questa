@@ -20,12 +20,14 @@ export class ErrorBoundary extends React.Component<
   }
 
   render() {
+    const isAr = document.documentElement.lang !== 'en';
     if (this.state.hasError) {
       return (
         <div className="khatma-glass mx-auto my-8 flex max-w-lg flex-col items-center gap-3 rounded-2xl border border-rose-500/35 p-6 text-center">
           <AlertTriangle className="h-7 w-7 text-rose-400" />
           <h2 className="text-base font-black text-white">
-            {this.props.fallbackTitle || 'حدث خطأ غير متوقع في عرض هذه الصفحة'}
+            {this.props.fallbackTitle ||
+              (isAr ? 'حدث خطأ غير متوقع في عرض هذه الصفحة' : 'This page hit an unexpected error')}
           </h2>
           <p className="text-xs text-slate-400">{this.state.message}</p>
           <button
@@ -38,7 +40,7 @@ export class ErrorBoundary extends React.Component<
             }}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            إعادة المحاولة
+            {isAr ? 'إعادة المحاولة' : 'Try again'}
           </button>
         </div>
       );

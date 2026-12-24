@@ -42,6 +42,7 @@ export const HallOfFame: React.FC<Props> = ({
   onOpenCompletionCard,
   onUseWishlistPermit,
 }) => {
+  const isAr = settings.language === 'ar';
   const completed = useMemo(
     () =>
       games
@@ -78,15 +79,15 @@ export const HallOfFame: React.FC<Props> = ({
           <div className="flex items-center gap-4">
             <RankInsignia xp={stats.xp} className="h-14 w-14 shrink-0" />
             <div>
-              <span className="text-xs font-bold text-amber-300">رتبتك الحالية</span>
-              <h2 className="text-xl font-black text-white">{stats.rankTitleAr}</h2>
+              <span className="text-xs font-bold text-amber-300">{isAr ? 'رتبتك الحالية' : 'Your current rank'}</span>
+              <h2 className="text-xl font-black text-white">{isAr ? stats.rankTitleAr : stats.rankTitleEn}</h2>
               <p className="mt-0.5 flex items-center gap-3 text-xs text-slate-400">
                 <span>{stats.xp} XP</span>
                 <span className="inline-flex items-center gap-1 text-orange-300">
                   <Flame className="h-3.5 w-3.5" />
-                  سلسلة {stats.streakDays} يوم
+                  {isAr ? `سلسلة ${stats.streakDays} يوم` : `${stats.streakDays}-day streak`}
                 </span>
-                <span>{stats.completedCount} تختيمة</span>
+                <span>{isAr ? `${stats.completedCount} تختيمة` : `${stats.completedCount} finished`}</span>
               </p>
             </div>
           </div>
@@ -97,7 +98,7 @@ export const HallOfFame: React.FC<Props> = ({
             className="pressable inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
           >
             <Sparkles className="h-4 w-4" />
-            ملخص السنة PNG
+            {isAr ? 'ملخص السنة PNG' : 'Highlights PNG'}
           </button>
         </div>
 
@@ -107,13 +108,17 @@ export const HallOfFame: React.FC<Props> = ({
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-emerald-400" />
               <h3 className="text-base font-extrabold text-white">
-                حارس الشراء الذكي
+                {isAr ? 'حارس الشراء الذكي' : 'Smart purchase guard'}
               </h3>
             </div>
             <p className="mt-1 text-xs text-slate-300">
-              تفتح تصريح شراء جديد كل <b>{gate.ratio}</b> تختيمات. التصاريح المتاحة الآن:{' '}
-              <b className="text-emerald-400">{gate.availablePermits}</b> (باقي{' '}
-              {gate.completionsUntilNextPermit} للتصريح القادم).
+              {isAr
+                ? `تفتح تصريح شراء جديد كل ${gate.ratio} تختيمات. التصاريح المتاحة الآن: `
+                : `Every ${gate.ratio} completions unlock one purchase permit. Available now: `}
+              <b className="text-emerald-400">{gate.availablePermits}</b>{' '}
+              {isAr
+                ? `(باقي ${gate.completionsUntilNextPermit} للتصريح القادم).`
+                : `(${gate.completionsUntilNextPermit} to go for the next one).`}
             </p>
           </div>
           <button
@@ -122,7 +127,7 @@ export const HallOfFame: React.FC<Props> = ({
             onClick={onUseWishlistPermit}
             className="pressable shrink-0 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            استخدم تصريح شراء
+            {isAr ? 'استخدم تصريح شراء' : 'Use a purchase permit'}
           </button>
         </div>
       </div>
@@ -131,15 +136,15 @@ export const HallOfFame: React.FC<Props> = ({
       <div className="khatma-glass rounded-3xl p-5">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-sm font-extrabold text-white">
-            خريطة نشاطك السنوية — 52 أسبوعًا
+            {isAr ? 'خريطة نشاطك السنوية — 52 أسبوعًا' : 'Your year of play: 52 weeks'}
           </h3>
-          <span className="text-[11px] text-amber-300">الأصفر الذهبي = يوم تختيم</span>
+          <span className="text-[11px] text-amber-300">{isAr ? 'الأصفر الذهبي = يوم تختيم' : 'Gold = a day you finished a game'}</span>
         </div>
         <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-2">
           {heatmap.map((day) => (
             <div
               key={day.date}
-              title={`${day.date}: ${day.minutes} دقيقة • ${day.completions} تختيمة`}
+              title={isAr ? `${day.date}: ${day.minutes} دقيقة • ${day.completions} تختيمة` : `${day.date}: ${day.minutes} min • ${day.completions} finished`}
               className={`h-3 w-3 rounded-[3px] ${levelColors[day.level]}`}
             />
           ))}
@@ -151,13 +156,13 @@ export const HallOfFame: React.FC<Props> = ({
         <div className="mb-4 flex items-center gap-2">
           <Trophy className="h-5 w-5 text-amber-400" />
           <h3 className="text-base font-extrabold text-white">
-            قاعة المشاهير ({completed.length})
+            {isAr ? 'قاعة المشاهير' : 'Hall of Fame'} ({completed.length})
           </h3>
         </div>
 
         {completed.length === 0 ? (
           <p className="text-xs text-slate-400">
-            عند إنهاء أي لعبة بالضغط على "ختمتها"، ستُحفظ هنا مع ذكراك وشهادة التختيم!
+            {isAr ? 'عند إنهاء أي لعبة بالضغط على "ختمتها"، ستُحفظ هنا مع ذكراك وشهادة التختيم!' : 'Press "I finished it" on any game to keep it here with your memory note and certificate.'}
           </p>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
@@ -194,7 +199,7 @@ export const HallOfFame: React.FC<Props> = ({
                       className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 py-1 text-[11px] font-bold text-cyan-300 hover:bg-cyan-500/25"
                     >
                       <ImageIcon className="h-3 w-3" />
-                      بطاقة التختيم PNG
+                      {isAr ? 'بطاقة التختيم PNG' : 'Certificate PNG'}
                     </button>
 
                     <button
@@ -203,7 +208,7 @@ export const HallOfFame: React.FC<Props> = ({
                       className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/15"
                     >
                       <ExternalLink className="h-3 w-3" />
-                      تسجيل في Backloggd
+                      {isAr ? 'تسجيل في Backloggd' : 'Log in Backloggd'}
                     </button>
                   </div>
                 </div>
@@ -219,7 +224,7 @@ export const HallOfFame: React.FC<Props> = ({
           <div className="flex items-center gap-2">
             <Camera className="h-5 w-5 text-cyan-400" />
             <h3 className="text-base font-extrabold text-white">
-              جدار ذكريات لقطات الشاشة من Steam
+              {isAr ? 'جدار ذكريات لقطات الشاشة من Steam' : 'Steam screenshots'}
             </h3>
           </div>
           <button
@@ -227,13 +232,13 @@ export const HallOfFame: React.FC<Props> = ({
             onClick={onScanScreenshots}
             className="rounded-xl border border-white/10 bg-[#0b0d14] px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-cyan-400"
           >
-            مسح مجلد لقطات Steam
+            {isAr ? 'مسح مجلد لقطات Steam' : 'Scan Steam screenshots'}
           </button>
         </div>
 
         {screenshots.length === 0 ? (
           <p className="text-xs text-slate-400">
-            اضغط "مسح مجلد لقطات Steam" لجلب لقطاتك المحلية من مجلد Steam/userdata بأمان.
+            {isAr ? 'اضغط "مسح مجلد لقطات Steam" لجلب لقطاتك المحلية من مجلد Steam/userdata بأمان.' : 'Press "Scan Steam screenshots" to show the screenshots saved in your Steam folder.'}
           </p>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">

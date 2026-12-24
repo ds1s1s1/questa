@@ -25,7 +25,7 @@ export const QuestaSelect: React.FC<Props> = ({
   value,
   options,
   onChange,
-  placeholder = 'اختر...',
+  placeholder = document.documentElement.lang === 'en' ? 'Choose...' : 'اختر...',
   ariaLabel,
   className = '',
   size = 'sm',
@@ -92,6 +92,10 @@ export const QuestaSelect: React.FC<Props> = ({
       window.removeEventListener('scroll', onScrollOrResize, true);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (open) listRef.current?.children[activeIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIndex]);
 
   const moveFocus = (delta: number) => {
     if (options.length === 0) return;

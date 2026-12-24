@@ -57,6 +57,7 @@ import {
   type WeeklyScheduleBudget,
 } from '@khatma/shared';
 import type { FullSteamProfileDto } from '../types/global.js';
+import { errorText } from '../lib/errorText.js';
 import { GameCover } from './GameCover.js';
 import { RankInsignia } from './BrandMark.js';
 import { ProfileCustomizerPanel } from './ProfileCustomizerPanel.js';
@@ -575,7 +576,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
         setStudioOpen(false);
       }
     } catch (err) {
-      setFriendError(String(err));
+      setFriendError(errorText(err));
     } finally {
       setLoadingFriendId(null);
     }
@@ -590,9 +591,13 @@ export const ProfileAndFriends: React.FC<Props> = ({
         ? parseBackloggdJson(text)
         : parseBackloggdCsv(text);
       setImportedItems(parsed);
-      setImportStatus(`تمت قراءة ${parsed.length} لعبة من ملف Backloggd.`);
+      setImportStatus(
+        isAr
+          ? `تمت قراءة ${parsed.length} لعبة من ملف Backloggd.`
+          : `Read ${parsed.length} games from the Backloggd file.`
+      );
     } catch (err) {
-      setImportStatus(`تعذر قراءة الملف: ${String(err)}`);
+      setImportStatus(`${isAr ? 'تعذر قراءة الملف' : 'Could not read the file'}: ${errorText(err)}`);
     }
   };
 
@@ -600,18 +605,25 @@ export const ProfileAndFriends: React.FC<Props> = ({
     const clean = backloggdInput.trim();
     if (!clean) return;
     setBusy(true);
-    setImportStatus('جاري جلب قائمة Backloggd العامة...');
+    setImportStatus(isAr ? 'جاري جلب قائمة Backloggd العامة...' : 'Loading the public Backloggd list...');
     try {
       const html = await onFetchBackloggdHtml(clean);
       const parsed = parseBackloggdPublicHtml(html);
       setImportedItems(parsed);
+      if (parsed.length > 0 && clean !== profile.backloggdUsername) {
+        await onSaveProfile({ ...profile, backloggdUsername: clean });
+      }
       setImportStatus(
         parsed.length > 0
-          ? `تم استيراد ${parsed.length} لعبة من بروفايل Backloggd.`
-          : 'لم نعثر على ألعاب عامة — تأكد أن البروفايل عام أو استخدم تصدير JSON/CSV.'
+          ? isAr
+            ? `تم استيراد ${parsed.length} لعبة من بروفايل Backloggd.`
+            : `Imported ${parsed.length} games from the Backloggd profile.`
+          : isAr
+            ? 'لم نعثر على ألعاب عامة — تأكد أن البروفايل عام أو استخدم تصدير JSON/CSV.'
+            : 'No public games found. Make sure the profile is public, or import a JSON/CSV export.'
       );
     } catch (err) {
-      setImportStatus(`تعذر الجلب: ${String(err)}`);
+      setImportStatus(`${isAr ? 'تعذر الجلب' : 'Could not load the list'}: ${errorText(err)}`);
     } finally {
       setBusy(false);
     }
@@ -1604,7 +1616,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                         >
                           <RankInsignia xp={stats.xp} className="h-10 w-10" />
                           <div className="text-xs">
-                            <p className="font-bold text-white">{stats.rankTitleAr}</p>
+                            <p className="font-bold text-white">{isAr ? stats.rankTitleAr : stats.rankTitleEn}</p>
                             <p className="text-[11px] font-bold tabular-nums" style={{ color: cfg.accentColor }}>
                               {stats.xp} XP
                             </p>
@@ -1687,13 +1699,14 @@ export const ProfileAndFriends: React.FC<Props> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      const inviteUrl =
-                        mirror.profileUrl ||
-                        (profile.username ? `https://questa.app/u/${profile.username}` : 'https://steamcommunity.com');
-                      void navigator.clipboard?.writeText(inviteUrl);
-                      setCopiedInvite(true);
-                      setTimeout(() => setCopiedInvite(false), 2200);
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText('https://github.com/ds1s1s1/questa');
+                        setCopiedInvite(true);
+                        setTimeout(() => setCopiedInvite(false), 2200);
+                      } catch (err) {
+                        setFriendError(errorText(err));
+                      }
                     }}
                     className="pressable inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/40 px-3 py-1.5 text-xs font-bold text-slate-100 hover:border-white/35"
                   >
@@ -1889,7 +1902,11 @@ export const ProfileAndFriends: React.FC<Props> = ({
                     onClick={() => {
                       onApplyBackloggdMatches(matchPreview.matched);
                       setImportedItems([]);
-                      setImportStatus('تم دمج تقييمات وتختيمات Backloggd بنجاح!');
+                      setImportStatus(
+                        isAr
+                          ? 'تم دمج تقييمات وتختيمات Backloggd بنجاح!'
+                          : 'Backloggd ratings and completions are merged!'
+                      );
                     }}
                     className="pressable rounded-xl bg-emerald-400 px-4 py-2 text-xs font-black text-slate-950"
                   >

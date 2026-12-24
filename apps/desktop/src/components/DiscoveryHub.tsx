@@ -28,6 +28,7 @@ import {
   pickTournamentWinner,
   type CompletionStyle,
   type GameItem,
+  type LanguageCode,
   type SwipeTriageDirection,
   type TournamentState,
 } from '@khatma/shared';
@@ -35,10 +36,11 @@ import { GameCover } from './GameCover.js';
 
 interface Props {
   games: GameItem[];
+  language: LanguageCode;
   defaultStyle?: CompletionStyle;
   onMoveToTop: (gameId: string) => void;
   onApplyRankedOrder: (ranked: GameItem[]) => void;
-  onApplySwipeResult?: (nextGames: GameItem[], hiddenAppId?: number) => void;
+  onApplySwipeResult?: (nextGames: GameItem[], hiddenAppId?: number, shownAppId?: number) => void;
 }
 
 type MoodFilter = 'all' | 'weekend' | 'story' | 'chill' | 'challenge';
@@ -47,11 +49,15 @@ const WHEEL_COLORS = ['#0891b2', '#4f46e5', '#d97706', '#059669', '#9333ea', '#e
 
 export const DiscoveryHub: React.FC<Props> = ({
   games,
+  language,
   defaultStyle,
   onMoveToTop,
   onApplyRankedOrder,
   onApplySwipeResult,
 }) => {
+  const isAr = language === 'ar';
+  const hoursLeft = (g: GameItem) =>
+    isAr ? `باقي ~${getRemainingHours(g, defaultStyle)} ساعة` : `~${getRemainingHours(g, defaultStyle)} h left`;
   const [mood, setMood] = useState<MoodFilter>('all');
   const [roulettePick, setRoulettePick] = useState<GameItem | null>(null);
   const [wheelRotation, setWheelRotation] = useState(0);
@@ -61,7 +67,7 @@ export const DiscoveryHub: React.FC<Props> = ({
   // Swipe Triage state
   const [triageModeOpen, setTriageModeOpen] = useState(true);
   const [triageSkipped, setTriageSkipped] = useState<Set<string>>(new Set());
-  const [triageUndoStack, setTriageUndoStack] = useState<GameItem[][]>([]);
+  const [triageUndoStack, setTriageUndoStack] = useState<GameItem[]>([]);
 
   const quickWins = useMemo(() => detectQuickWins(games), [games]);
   const dustCollectors = useMemo(() => detectDustCollectors(games), [games]);
@@ -82,7 +88,7 @@ export const DiscoveryHub: React.FC<Props> = ({
 
   const handleSwipe = (direction: SwipeTriageDirection) => {
     if (!activeTriageCard || !onApplySwipeResult) return;
-    setTriageUndoStack((prev) => [...prev.slice(-9), games]);
+    setTriageUndoStack((prev) => [...prev.slice(-9), activeTriageCard]);
     const result = applySwipeTriageAction(games, activeTriageCard.id, direction);
     setTriageSkipped((prev) => new Set(prev).add(activeTriageCard.id));
     onApplySwipeResult(result.games, result.hiddenAppId);
@@ -90,10 +96,21 @@ export const DiscoveryHub: React.FC<Props> = ({
 
   const handleUndoSwipe = () => {
     if (triageUndoStack.length === 0 || !onApplySwipeResult) return;
-    const prevSnapshot = triageUndoStack[triageUndoStack.length - 1];
+    // Put back this one card only: other games may have new play time since the swipe
+    const card = triageUndoStack[triageUndoStack.length - 1];
     setTriageUndoStack((prev) => prev.slice(0, -1));
-    setTriageSkipped(new Set());
-    onApplySwipeResult(prevSnapshot);
+    setTriageSkipped((prev) => {
+      const next = new Set(prev);
+      next.delete(card.id);
+      return next;
+    });
+    onApplySwipeResult(
+      games.some((g) => g.id === card.id)
+        ? games.map((g) => (g.id === card.id ? card : g))
+        : [...games, card],
+      undefined,
+      card.appId
+    );
   };
 
   // Arabic-layout-safe Arrow keyboard shortcuts for Swipe Triage via e.code
@@ -102,7 +119,7 @@ export const DiscoveryHub: React.FC<Props> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || document.querySelector('[role="dialog"]')) return;
       if (e.code === 'ArrowRight') {
         e.preventDefault();
         handleSwipe('right');
@@ -176,10 +193,10 @@ export const DiscoveryHub: React.FC<Props> = ({
               <Layers className="h-5 w-5" style={{ color: 'var(--khatma-accent)' }} />
               <div>
                 <h2 className="text-base font-extrabold text-white">
-                  فرز سريع للباك لوق (Swipe Triage)
+                  {isAr ? 'فرز سريع للباك لوق (Swipe Triage)' : 'Swipe triage for your backlog'}
                 </h2>
                 <p className="text-xs text-slate-400">
-                  اسحب البطاقة أو استخدم الأسهم: يمين = جدول التختيم • أعلى = مختمة • أسفل = مؤجلة • يسار = إخفاء.
+                  {isAr ? 'اسحب البطاقة أو استخدم الأسهم: يمين = جدول التختيم • أعلى = مختمة • أسفل = مؤجلة • يسار = إخفاء.' : 'Drag the card or use the arrow keys: right = schedule • up = completed • down = on hold • left = hide.'}
                 </p>
               </div>
             </div>
@@ -191,7 +208,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                   className="pressable inline-flex items-center gap-1 rounded-xl border border-amber-400/40 px-3 py-1.5 text-xs font-bold text-amber-300"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  تراجع
+                  {isAr ? 'تراجع' : 'Undo'}
                 </button>
               )}
               <button
@@ -199,7 +216,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                 onClick={() => setTriageModeOpen((v) => !v)}
                 className="rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs font-bold text-slate-300"
               >
-                {triageModeOpen ? 'إخفاء البطاقة' : 'فتح الفرز السريع'}
+                {triageModeOpen ? isAr ? 'إخفاء البطاقة' : 'Hide the card' : isAr ? 'فتح الفرز السريع' : 'Open swipe triage'}
               </button>
             </div>
           </div>
@@ -237,7 +254,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                   <div className="space-y-4">
                     <div>
                       <span className="text-[11px] font-bold text-slate-400 tabular-nums">
-                        متبقي في الفرز: {triageDeck.length} لعبة
+                        {isAr ? `متبقي في الفرز: ${triageDeck.length} لعبة` : `Left to sort: ${triageDeck.length}`}
                       </span>
                       <h3 className="mt-1 text-2xl font-black text-white">
                         {activeTriageCard.title}
@@ -251,7 +268,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                           }}
                         >
                           <Clock className="h-3.5 w-3.5" />
-                          باقي ~{getRemainingHours(activeTriageCard, defaultStyle)} ساعة
+                          {hoursLeft(activeTriageCard)}
                         </span>
                         {activeTriageCard.genres.slice(0, 3).map((g) => (
                           <span
@@ -274,7 +291,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                           <ListPlus className="h-4 w-4" />
                           <ArrowRight className="h-3.5 w-3.5" />
                         </div>
-                        التالي في الجدول
+                        {isAr ? 'التالي في الجدول' : 'Next in schedule'}
                       </button>
 
                       <button
@@ -286,7 +303,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                           <CheckCircle2 className="h-4 w-4" />
                           <ArrowUp className="h-3.5 w-3.5" />
                         </div>
-                        ختمتها سابقاً
+                        {isAr ? 'ختمتها سابقاً' : 'Finished before'}
                       </button>
 
                       <button
@@ -298,7 +315,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                           <Clock className="h-4 w-4" />
                           <ArrowDown className="h-3.5 w-3.5" />
                         </div>
-                        أجّلها لاحقاً
+                        {isAr ? 'أجّلها لاحقاً' : 'Put on hold'}
                       </button>
 
                       <button
@@ -310,14 +327,14 @@ export const DiscoveryHub: React.FC<Props> = ({
                           <EyeOff className="h-4 w-4" />
                           <ArrowLeft className="h-3.5 w-3.5" />
                         </div>
-                        إخفاء وأرشفة
+                        {isAr ? 'إخفاء وأرشفة' : 'Hide'}
                       </button>
                     </div>
                   </div>
                 </div>
               ) : (
                 <div className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-xs text-slate-400">
-                  انتهيت من فرز كل الألعاب المتاحة في الباك لوق.
+                  {isAr ? 'انتهيت من فرز كل الألعاب المتاحة في الباك لوق.' : 'You have sorted every game in your backlog.'}
                 </div>
               )}
             </div>
@@ -330,10 +347,10 @@ export const DiscoveryHub: React.FC<Props> = ({
         <div className="khatma-glass rounded-3xl border-emerald-500/20 p-5">
           <div className="mb-3 flex items-center gap-2">
             <Zap className="h-5 w-5 text-emerald-400" />
-            <h2 className="text-base font-extrabold text-white">باقي شوي وتخلصها (Quick Wins)</h2>
+            <h2 className="text-base font-extrabold text-white">{isAr ? 'باقي شوي وتخلصها (Quick Wins)' : 'Quick wins'}</h2>
           </div>
           {quickWins.length === 0 ? (
-            <p className="text-xs text-slate-400">لا توجد ألعاب وصلت 65%+ بدون تختيم بعد.</p>
+            <p className="text-xs text-slate-400">{isAr ? 'لا توجد ألعاب وصلت 65%+ بدون تختيم بعد.' : 'No unfinished game has passed 65% yet.'}</p>
           ) : (
             <div className="space-y-2">
               {quickWins.slice(0, 4).map((g) => {
@@ -353,7 +370,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-white">{g.title}</p>
                         <p className="text-xs text-emerald-300 tabular-nums">
-                          {pct}% • باقي ~{getRemainingHours(g, defaultStyle)} ساعة
+                          {pct}% • {hoursLeft(g)}
                         </p>
                       </div>
                     </div>
@@ -362,7 +379,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                       onClick={() => onMoveToTop(g.id)}
                       className="pressable shrink-0 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-300"
                     >
-                      العبها الآن
+                      {isAr ? 'العبها الآن' : 'Play it now'}
                     </button>
                   </div>
                 );
@@ -374,10 +391,10 @@ export const DiscoveryHub: React.FC<Props> = ({
         <div className="khatma-glass rounded-3xl border-amber-500/20 p-5">
           <div className="mb-3 flex items-center gap-2">
             <Ghost className="h-5 w-5 text-amber-400" />
-            <h2 className="text-base font-extrabold text-white">رادار الألعاب المنسية</h2>
+            <h2 className="text-base font-extrabold text-white">{isAr ? 'رادار الألعاب المنسية' : 'Forgotten games'}</h2>
           </div>
           {dustCollectors.length === 0 ? (
-            <p className="text-xs text-slate-400">ممتاز! كل ألعابك فيها وقت لعب مسجل.</p>
+            <p className="text-xs text-slate-400">{isAr ? 'ممتاز! كل ألعابك فيها وقت لعب مسجل.' : 'Great! Every game has some play time.'}</p>
           ) : (
             <div className="space-y-2">
               {dustCollectors.slice(0, 4).map((g) => (
@@ -395,7 +412,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-white">{g.title}</p>
                       <p className="text-xs text-slate-400 tabular-nums">
-                        0.0 ساعة لعب • تقدير {getRemainingHours(g, defaultStyle)} ساعة
+                        {isAr ? 'لم تلعبها بعد' : 'Not played yet'} • {hoursLeft(g)}
                       </p>
                     </div>
                   </div>
@@ -404,7 +421,7 @@ export const DiscoveryHub: React.FC<Props> = ({
                     onClick={() => onMoveToTop(g.id)}
                     className="pressable shrink-0 rounded-xl border border-amber-400/50 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-400/10"
                   >
-                    فعّلها الآن
+                    {isAr ? 'فعّلها الآن' : 'Bring it back'}
                   </button>
                 </div>
               ))}
@@ -418,14 +435,14 @@ export const DiscoveryHub: React.FC<Props> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Flame className="h-5 w-5" style={{ color: 'var(--khatma-accent)' }} />
-            <h2 className="text-base font-extrabold text-white">عجلة الحظ وفلاتر المزاج</h2>
+            <h2 className="text-base font-extrabold text-white">{isAr ? 'عجلة الحظ وفلاتر المزاج' : 'Wheel and mood filters'}</h2>
             {(
               [
-                ['all', 'الكل'],
-                ['weekend', 'تختيمة ويكند (<9س)'],
-                ['story', 'قصة سينمائية'],
-                ['chill', 'روقان'],
-                ['challenge', 'تحدي'],
+                ['all', isAr ? 'الكل' : 'All'],
+                ['weekend', isAr ? 'تختيمة ويكند (<9س)' : 'Weekend (<9 h)'],
+                ['story', isAr ? 'قصة سينمائية' : 'Story'],
+                ['chill', isAr ? 'روقان' : 'Chill'],
+                ['challenge', isAr ? 'تحدي' : 'Challenge'],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -460,7 +477,7 @@ export const DiscoveryHub: React.FC<Props> = ({
             }}
           >
             <Dices className={`h-4 w-4 ${spinning ? 'animate-spin' : ''}`} />
-            {spinning ? 'العجلة تدور...' : 'دوّر العجلة الآن'}
+            {spinning ? isAr ? 'العجلة تدور...' : 'Spinning...' : isAr ? 'دوّر العجلة الآن' : 'Spin the wheel'}
           </button>
         </div>
 
@@ -475,6 +492,8 @@ export const DiscoveryHub: React.FC<Props> = ({
             >
               {wheelPool.length === 0 ? (
                 <circle cx="100" cy="100" r="96" fill="#0f172a" />
+              ) : wheelPool.length === 1 ? (
+                <circle cx="100" cy="100" r="96" fill={WHEEL_COLORS[0]} />
               ) : (
                 wheelPool.map((g, i) => {
                   const total = wheelPool.length;
@@ -520,11 +539,11 @@ export const DiscoveryHub: React.FC<Props> = ({
                       className="text-xs font-bold"
                       style={{ color: 'var(--khatma-accent)' }}
                     >
-                      اختيار العجلة الفائز:
+                      {isAr ? 'اختيار العجلة الفائز:' : 'The wheel picked:'}
                     </span>
                     <h3 className="text-xl font-black text-white">{roulettePick.title}</h3>
                     <p className="text-xs text-slate-300 tabular-nums">
-                      باقي ~{getRemainingHours(roulettePick, defaultStyle)} ساعة
+                      {hoursLeft(roulettePick)}
                     </p>
                   </div>
                 </div>
@@ -537,12 +556,14 @@ export const DiscoveryHub: React.FC<Props> = ({
                     color: 'var(--khatma-accent-fg)',
                   }}
                 >
-                  اعتمدها أولاً الآن
+                  {isAr ? 'اعتمدها أولاً الآن' : 'Play this one first'}
                 </button>
               </motion.div>
             ) : (
               <div className="space-y-2 text-xs text-slate-400">
-                <p className="font-bold text-slate-200">المرشحون في العجلة ({wheelPool.length}):</p>
+                <p className="font-bold text-slate-200">
+                  {isAr ? 'المرشحون في العجلة' : 'In the wheel'} ({wheelPool.length}):
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {wheelPool.map((g, i) => (
                     <span
@@ -575,9 +596,9 @@ export const DiscoveryHub: React.FC<Props> = ({
           <div className="flex items-center gap-2.5">
             <Trophy className="h-5 w-5 text-amber-400" />
             <div>
-              <h2 className="text-base font-extrabold text-white">حلبة بطولة الاختيار بالمواجهة</h2>
+              <h2 className="text-base font-extrabold text-white">{isAr ? 'حلبة بطولة الاختيار بالمواجهة' : 'Head-to-head tournament'}</h2>
               <p className="text-xs text-slate-400">
-                مواجهة مباشرة بين كل لعبتين لترتيب قائمتك تلقائيًا حسب حماسك الحقيقي.
+                {isAr ? 'مواجهة مباشرة بين كل لعبتين لترتيب قائمتك تلقائيًا حسب حماسك الحقيقي.' : 'Two games at a time, so your list follows what you really want to play.'}
               </p>
             </div>
           </div>
@@ -587,7 +608,7 @@ export const DiscoveryHub: React.FC<Props> = ({
             onClick={startTournament}
             className="pressable rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
           >
-            {tournament ? 'إعادة البطولة' : 'ابدأ البطولة الآن'}
+            {tournament ? isAr ? 'إعادة البطولة' : 'Restart' : isAr ? 'ابدأ البطولة الآن' : 'Start the tournament'}
           </button>
         </div>
 
@@ -618,11 +639,11 @@ export const DiscoveryHub: React.FC<Props> = ({
                         className="text-[11px] font-bold"
                         style={{ color: 'var(--khatma-accent)' }}
                       >
-                        اضغط للفوز
+                        {isAr ? 'اضغط للفوز' : 'Click to win'}
                       </span>
                       <h3 className="mt-1 text-base font-black text-white">{candidate.title}</h3>
                       <p className="mt-1 text-xs text-slate-400 tabular-nums">
-                        باقي ~{getRemainingHours(candidate, defaultStyle)} ساعة
+                        {hoursLeft(candidate)}
                       </p>
                     </div>
                   </button>
@@ -646,7 +667,7 @@ export const DiscoveryHub: React.FC<Props> = ({
             <div className="flex items-center gap-3">
               <Trophy className="h-7 w-7 text-amber-400" />
               <div>
-                <p className="text-xs text-amber-300">بطل البطولة — المركز الأول:</p>
+                <p className="text-xs text-amber-300">{isAr ? 'بطل البطولة — المركز الأول:' : 'Tournament winner:'}</p>
                 <p className="text-lg font-black text-white">{tournament.winner.title}</p>
               </div>
             </div>
@@ -658,7 +679,7 @@ export const DiscoveryHub: React.FC<Props> = ({
               }}
               className="pressable rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
             >
-              تطبيق الترتيب على الجدول
+              {isAr ? 'تطبيق الترتيب على الجدول' : 'Use this order in my schedule'}
             </button>
           </motion.div>
         )}

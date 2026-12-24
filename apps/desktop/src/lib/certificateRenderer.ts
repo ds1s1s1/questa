@@ -41,6 +41,7 @@ export interface TemplatePresetMeta {
   labelAr: string;
   labelEn: string;
   descAr: string;
+  descEn: string;
   accentColor: string;
   textColor: string;
   bgTintColor: string;
@@ -57,6 +58,7 @@ export const CERTIFICATE_TEMPLATES: TemplatePresetMeta[] = [
     labelAr: 'ذهبي فخم',
     labelEn: 'Obsidian Gold',
     descAr: 'أوبسيديان عميق مع إطار ذهبي مزدوج وغلاف بارز',
+    descEn: 'Deep black, double gold frame, large cover',
     accentColor: '#e5a93c',
     textColor: '#f8fafc',
     bgTintColor: '#090a0e',
@@ -70,6 +72,7 @@ export const CERTIFICATE_TEMPLATES: TemplatePresetMeta[] = [
     labelAr: 'بوستر سينمائي',
     labelEn: 'Cinematic Full-Bleed',
     descAr: 'خلفية فنية كاملة مع تدرج سفلي وتايبوغرافيا مجلات',
+    descEn: 'Full artwork with magazine-style type',
     accentColor: '#f59e0b',
     textColor: '#ffffff',
     bgTintColor: '#06070a',
@@ -83,6 +86,7 @@ export const CERTIFICATE_TEMPLATES: TemplatePresetMeta[] = [
     labelAr: 'تحريري بسيط',
     labelEn: 'Minimalist Editorial',
     descAr: 'تصميم معرض أنيق بمساحات مريحة وخطوط فاصلة دقيقة',
+    descEn: 'Gallery look with open space and thin lines',
     accentColor: '#d97706',
     textColor: '#f3f4f6',
     bgTintColor: '#121318',
@@ -96,6 +100,7 @@ export const CERTIFICATE_TEMPLATES: TemplatePresetMeta[] = [
     labelAr: 'بلاتينيوم',
     labelEn: 'Platinum Trophy',
     descAr: 'لمعان فضي ونيلي يبرز تقدم الإنجازات والتختيم الكامل',
+    descEn: 'Silver and indigo, made for 100% runs',
     accentColor: '#a5b4fc',
     textColor: '#f8fafc',
     bgTintColor: '#0c1021',
@@ -109,6 +114,7 @@ export const CERTIFICATE_TEMPLATES: TemplatePresetMeta[] = [
     labelAr: 'زجاجي عصري',
     labelEn: 'Retro / Arcade Glass',
     descAr: 'لوح زجاجي مصنفر عائم فوق العمل الفني بلمسة نيون',
+    descEn: 'Frosted glass over the artwork with a neon touch',
     accentColor: '#38bdf8',
     textColor: '#f1f5f9',
     bgTintColor: '#0a0f1c',
@@ -157,6 +163,11 @@ export function toCanvasSafeUrl(rawUrl?: string): string | undefined {
 }
 
 const imageCacheMap = new Map<string, HTMLImageElement | null>();
+
+/** Frees the artwork when the studio closes; images that failed get a new chance next time. */
+export function clearCanvasImages(): void {
+  imageCacheMap.clear();
+}
 
 export async function loadCanvasImage(rawUrl?: string): Promise<HTMLImageElement | null> {
   const url = toCanvasSafeUrl(rawUrl);

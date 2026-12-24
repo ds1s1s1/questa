@@ -16,6 +16,7 @@ import {
 import {
   computeProfileStats,
   formatDisplayDate,
+  localDateKey,
   type AchievementItem,
   type CertificateAspectRatio,
   type CertificateBgSource,
@@ -32,10 +33,12 @@ import {
 import {
   CERTIFICATE_DIMENSIONS,
   CERTIFICATE_TEMPLATES,
+  clearCanvasImages,
   DEFAULT_CERTIFICATE_PREFS,
   renderCompletionCertificate,
   type CertificateRenderContent,
 } from '../lib/certificateRenderer.js';
+import { useDialog } from '../lib/useDialog.js';
 import { QuestaSelect, type QuestaSelectOption } from './QuestaSelect.js';
 
 interface Props {
@@ -110,7 +113,9 @@ export const CompletionCardModal: React.FC<Props> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unsavedPrefs = useRef<(() => void) | null>(null);
   const uiAr = language === 'ar';
+  const dialog = useDialog(Boolean(target), onClose);
 
   const [studioTab, setStudioTab] = useState<StudioTab>('template');
   const [prefs, setPrefs] = useState<CertificatePreferences>(() => ({
@@ -139,7 +144,19 @@ export const CompletionCardModal: React.FC<Props> = ({
   const [statusMsg, setStatusMsg] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const stats = useMemo(() => computeProfileStats(games, sessions), [games, sessions]);
+  const stats = useMemo(() => {
+    const all = computeProfileStats(games, sessions);
+    if (target !== 'wrapped') return all;
+    // The year card counts this year only; rank and XP stay lifetime values
+    const thisYear = (iso?: string) =>
+      Boolean(iso) && new Date(iso!).getFullYear() === new Date().getFullYear();
+    const finished = games.filter((g) => g.status === 'completed' && thisYear(g.completedAt));
+    const tracked = sessions.filter((s) => thisYear(s.startedAt));
+    const minutes = tracked.length
+      ? tracked.reduce((sum, s) => sum + s.durationMinutes, 0)
+      : finished.reduce((sum, g) => sum + (g.playtimeMinutes || 0), 0);
+    return { ...all, completedCount: finished.length, totalHoursLogged: Math.round(minutes / 60) };
+  }, [games, sessions, target]);
 
   // Initialize editable fields when target changes
   useEffect(() => {
@@ -158,7 +175,8 @@ export const CompletionCardModal: React.FC<Props> = ({
     setCopied(false);
 
     const certAr = mergedPrefs.language === 'ar';
-    const isoToday = new Date().toISOString().slice(0, 10);
+    const isoToday = localDateKey(new Date());
+    let current = true;
 
     setPlayerName(profile.displayName || 'Player');
     setPlayerHandle(profile.username ? `@${profile.username}` : '');
@@ -175,7 +193,7 @@ export const CompletionCardModal: React.FC<Props> = ({
       setGameAchievements([]);
       setSelectedScreenshotUrl(undefined);
     } else {
-      const doneIso = (target.completedAt || isoToday).slice(0, 10);
+      const doneIso = target.completedAt ? localDateKey(new Date(target.completedAt)) : isoToday;
       const hrs = Number((Math.max(0, target.playtimeMinutes || 0) / 60).toFixed(1));
       setTopLabel(certAr ? 'شهادة تختيم رسمية' : 'OFFICIAL COMPLETION');
       setGameTitle(target.title);
@@ -190,19 +208,23 @@ export const CompletionCardModal: React.FC<Props> = ({
         void window.khatma
           .scanScreenshots(target.appId)
           .then((list) => {
+            if (!current) return;
             setGameScreenshots(list);
             if (list[0]) setSelectedScreenshotUrl(list[0].mediaUrl);
           })
-          .catch(() => setGameScreenshots([]));
+          .catch(() => current && setGameScreenshots([]));
         void window.khatma
           .fetchAchievements(target.appId)
-          .then((list) => setGameAchievements(list))
-          .catch(() => setGameAchievements([]));
+          .then((list) => current && setGameAchievements(list))
+          .catch(() => current && setGameAchievements([]));
       } else {
         setGameScreenshots([]);
         setGameAchievements([]);
       }
     }
+    return () => {
+      current = false;
+    };
   }, [target, profile.displayName, profile.username, language]);
 
   // Persist user preferences debounced to questa.db
@@ -211,17 +233,25 @@ export const CompletionCardModal: React.FC<Props> = ({
       const next = updater(prev);
       if (onSavePrefs) {
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = setTimeout(() => onSavePrefs(next), 350);
+        unsavedPrefs.current = () => {
+          unsavedPrefs.current = null;
+          onSavePrefs(next);
+        };
+        saveTimerRef.current = setTimeout(() => unsavedPrefs.current?.(), 350);
       }
       return next;
     });
   };
 
+  // Closing the studio right after a change must not lose it
   useEffect(() => {
+    if (!target) return;
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      unsavedPrefs.current?.();
+      clearCanvasImages();
     };
-  }, []);
+  }, [target]);
 
   const applyTemplate = (tplId: CertificateTemplateId) => {
     const found = CERTIFICATE_TEMPLATES.find((t) => t.id === tplId);
@@ -249,7 +279,7 @@ export const CompletionCardModal: React.FC<Props> = ({
       setTopLabel(isArCert ? 'ملخص السنة الرسمي — كويستا' : 'OFFICIAL YEAR WRAPPED');
     }
     if (target && target !== 'wrapped') {
-      const doneIso = (target.completedAt || new Date().toISOString()).slice(0, 10);
+      const doneIso = localDateKey(target.completedAt ? new Date(target.completedAt) : new Date());
       setCompletionDate(formatDisplayDate(doneIso, lang));
     }
   };
@@ -373,6 +403,7 @@ export const CompletionCardModal: React.FC<Props> = ({
       visibility: { ...DEFAULT_CERTIFICATE_PREFS.visibility },
     };
     setPrefs(fresh);
+    unsavedPrefs.current = null;
     onSavePrefs?.(fresh);
     setCustomBgUrl(undefined);
     setStatusMsg(uiAr ? 'تمت إعادة التخصيص للافتراضي.' : 'Reset to defaults.');
@@ -403,6 +434,8 @@ export const CompletionCardModal: React.FC<Props> = ({
       onClick={onClose}
     >
       <motion.div
+        {...dialog}
+        aria-label={uiAr ? 'استوديو الشهادة' : 'Certificate studio'}
         initial={{ opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.18, ease: 'easeOut' }}
@@ -577,7 +610,7 @@ export const CompletionCardModal: React.FC<Props> = ({
                                 <p className="truncate text-xs font-extrabold text-white">
                                   {uiAr ? tpl.labelAr : tpl.labelEn}
                                 </p>
-                                <p className="truncate text-[10px] text-slate-400">{tpl.descAr}</p>
+                                <p className="truncate text-[10px] text-slate-400">{uiAr ? tpl.descAr : tpl.descEn}</p>
                               </div>
                             </div>
                             {active && (

@@ -23,6 +23,8 @@ import {
   type ScheduledGameEntry,
 } from '@khatma/shared';
 import { GameCover } from './GameCover.js';
+import { NoteField } from './NoteField.js';
+import { NumberField } from './NumberField.js';
 
 interface Props {
   nowPlayingEntry?: ScheduledGameEntry;
@@ -400,17 +402,16 @@ export const NowPlayingHero: React.FC<Props> = ({
               {/* Where I Left Off Quick Note */}
               <div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2.5 focus-within:border-[var(--khatma-accent)]">
                 <NotebookPen className="h-4 w-4 shrink-0 text-amber-400" />
-                <input
-                  ref={quickNoteInputRef}
-                  type="text"
+                <NoteField
+                  inputRef={quickNoteInputRef}
                   value={game.whereLeftOff}
-                  onChange={(e) => onUpdateWhereLeftOff(game.id, e.target.value)}
+                  onCommit={(note) => onUpdateWhereLeftOff(game.id, note)}
                   placeholder={
                     isAr
                       ? 'وين وقفت؟ اكتب تذكيرًا سريعًا للجلسة القادمة...'
                       : 'Where did you leave off? Write a quick note for next session...'
                   }
-                  aria-label={isAr ? 'مفكرة وين وقفت' : 'Where I left off note'}
+                  ariaLabel={isAr ? 'مفكرة وين وقفت' : 'Where I left off note'}
                   className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
                 />
               </div>
@@ -506,12 +507,12 @@ export const NowPlayingHero: React.FC<Props> = ({
                       +{m} {isAr ? 'د' : 'm'}
                     </button>
                   ))}
-                  <input
-                    type="number"
+                  <NumberField
                     min={5}
                     max={720}
                     value={customMinutes}
-                    onChange={(e) => setCustomMinutes(Math.max(5, Number(e.target.value) || 30))}
+                    onCommit={(minutes) => setCustomMinutes(Math.round(minutes))}
+                    aria-label={isAr ? 'دقائق الجلسة' : 'Session minutes'}
                     className="w-16 rounded-lg border border-white/10 bg-[#0b0d14] px-2 py-1 text-center text-white tabular-nums"
                   />
                   <button
@@ -553,9 +554,13 @@ export const NowPlayingHero: React.FC<Props> = ({
               </p>
             ) : nearAchievements.length === 0 ? (
               <p className="text-xs text-slate-400">
-                {isAr
-                  ? 'أضف Steam API Key + SteamID64 في الإعدادات لعرض الإنجازات المتبقية لهذه اللعبة.'
-                  : 'Add Steam API Key and SteamID64 in Settings to view remaining achievements.'}
+                {achievements.length > 0
+                  ? isAr
+                    ? 'فتحت كل إنجازات هذه اللعبة!'
+                    : 'You unlocked every achievement in this game!'
+                  : isAr
+                    ? 'لا توجد إنجازات لعرضها. تأكد من إضافة Steam API Key وSteamID64 في الإعدادات.'
+                    : 'No achievements to show. Make sure your Steam API key and SteamID64 are in Settings.'}
               </p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

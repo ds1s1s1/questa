@@ -14,14 +14,22 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { getRemainingHours, type CompletionStyle, type GameItem, type ThemeId } from '@khatma/shared';
+import {
+  getRemainingHours,
+  type CompletionStyle,
+  type GameItem,
+  type LanguageCode,
+  type ThemeId,
+} from '@khatma/shared';
 import { QUESTA_THEMES } from '../lib/themes.js';
+import { useDialog } from '../lib/useDialog.js';
 import { GameCover } from './GameCover.js';
 
 interface Props {
   open: boolean;
   games: GameItem[];
   currentTheme?: ThemeId;
+  language: LanguageCode;
   defaultStyle?: CompletionStyle;
   onClose: () => void;
   onLaunchSteam: (appId: number) => void;
@@ -43,6 +51,7 @@ export const CommandPalette: React.FC<Props> = ({
   open,
   games,
   currentTheme,
+  language,
   defaultStyle,
   onClose,
   onLaunchSteam,
@@ -51,62 +60,70 @@ export const CommandPalette: React.FC<Props> = ({
   onAction,
 }) => {
   const [query, setQuery] = useState('');
+  const isAr = language === 'ar';
+  const dialog = useDialog(open, onClose);
 
   useEffect(() => {
     if (open) setQuery('');
   }, [open]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape' && open) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
+  const q = query.trim().toLowerCase();
   const matchedGames = useMemo(() => {
-    const q = query.trim().toLowerCase();
     if (!q) return games.slice(0, 6);
     return games.filter((g) => g.title.toLowerCase().includes(q)).slice(0, 8);
-  }, [games, query]);
+  }, [games, q]);
 
   const actions = [
     {
       id: 'toggleZen' as const,
-      label: 'تبديل وضع التركيز (Zen Mode)',
+      label: isAr ? 'تبديل وضع التركيز (Zen Mode)' : 'Toggle Zen mode',
       icon: <Focus className="h-4 w-4 text-amber-400" />,
     },
     {
       id: 'scanLocal' as const,
-      label: 'مسح ألعاب Steam المثبتة محليًا',
+      label: isAr ? 'مسح ألعاب Steam المثبتة محليًا' : 'Scan installed Steam games',
       icon: <HardDriveDownload className="h-4 w-4 text-emerald-400" />,
     },
     {
       id: 'syncApi' as const,
-      label: 'مزامنة كامل المكتبة عبر Steam Web API',
+      label: isAr ? 'مزامنة كامل المكتبة عبر Steam Web API' : 'Sync the full library with the Steam Web API',
       icon: <RefreshCw className="h-4 w-4" style={{ color: 'var(--khatma-accent)' }} />,
     },
     {
       id: 'antiBurnout' as const,
-      label: 'إعادة الترتيب الذكي ضد الملل (Anti-Burnout)',
+      label: isAr ? 'إعادة الترتيب الذكي ضد الملل (Anti-Burnout)' : 'Smart anti-burnout reorder',
       icon: <Sparkles className="h-4 w-4 text-sky-400" />,
     },
     {
       id: 'discover' as const,
-      label: 'الانتقال للفرز السريع وعجلة الحظ والبطولة',
+      label: isAr ? 'الانتقال للفرز السريع وعجلة الحظ والبطولة' : 'Go to quick sort, wheel and tournament',
       icon: <Compass className="h-4 w-4 text-amber-400" />,
     },
     {
       id: 'exportIcs' as const,
-      label: 'تصدير جدول التختيم كملف تقويم (.ics)',
+      label: isAr ? 'تصدير جدول التختيم كملف تقويم (.ics)' : 'Export the schedule as a calendar file (.ics)',
       icon: <Calendar className="h-4 w-4 text-amber-300" />,
     },
     {
       id: 'settings' as const,
-      label: 'فتح الإعدادات والمظهر والأمان',
+      label: isAr ? 'فتح الإعدادات والمظهر والأمان' : 'Open settings, theme and security',
       icon: <Settings className="h-4 w-4 text-slate-300" />,
     },
-  ];
+  ].filter((a) => a.label.toLowerCase().includes(q));
+  const themes = QUESTA_THEMES.filter((t) => `${t.nameAr} ${t.nameEn}`.toLowerCase().includes(q));
+
+  // Arrow keys walk through the results, Enter in the search box runs the first one
+  const onNavigate = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-result]')];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'Enter') {
+      if (at === -1 && e.target instanceof HTMLInputElement) items[0]?.click();
+      return;
+    }
+    e.preventDefault();
+    items[(at + (e.key === 'ArrowDown' ? 1 : at === -1 ? 0 : -1) + items.length) % items.length]?.focus();
+  };
 
   return (
     <AnimatePresence>
@@ -124,6 +141,9 @@ export const CommandPalette: React.FC<Props> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: -8 }}
             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            {...dialog}
+            aria-label={isAr ? 'بحث سريع أو أمر' : 'Search or run a command'}
+            onKeyDown={onNavigate}
             onClick={(e) => e.stopPropagation()}
             className="khatma-glass w-full max-w-xl overflow-hidden rounded-3xl"
           >
@@ -134,13 +154,13 @@ export const CommandPalette: React.FC<Props> = ({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="ابحث عن لعبة أو أمر أو ثيم... (Ctrl+K)"
+                placeholder={isAr ? 'ابحث عن لعبة أو أمر أو ثيم... (Ctrl+K)' : 'Search for a game, command or theme... (Ctrl+K)'}
                 className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="إغلاق"
+                aria-label={isAr ? 'إغلاق' : 'Close'}
                 className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -151,7 +171,7 @@ export const CommandPalette: React.FC<Props> = ({
               {matchedGames.length > 0 && (
                 <div>
                   <p className="mb-1.5 px-2 text-[11px] font-bold text-slate-400">
-                    الألعاب ({matchedGames.length})
+                    {isAr ? 'الألعاب' : 'Games'} ({matchedGames.length})
                   </p>
                   <div className="space-y-1">
                     {matchedGames.map((g) => (
@@ -161,6 +181,7 @@ export const CommandPalette: React.FC<Props> = ({
                       >
                         <button
                           type="button"
+                          data-result
                           onClick={() => {
                             onSelectGame(g);
                             onClose();
@@ -176,7 +197,9 @@ export const CommandPalette: React.FC<Props> = ({
                           <div>
                             <p className="text-xs font-bold text-white">{g.title}</p>
                             <p className="text-[11px] text-slate-400 tabular-nums">
-                              باقي ~{getRemainingHours(g, defaultStyle)} ساعة
+                              {isAr
+                                ? `باقي ~${getRemainingHours(g, defaultStyle)} ساعة`
+                                : `~${getRemainingHours(g, defaultStyle)} h left`}
                             </p>
                           </div>
                         </button>
@@ -188,7 +211,7 @@ export const CommandPalette: React.FC<Props> = ({
                               onLaunchSteam(g.appId!);
                               onClose();
                             }}
-                            aria-label={`تشغيل ${g.title}`}
+                            aria-label={isAr ? `تشغيل ${g.title}` : `Launch ${g.title}`}
                             className="pressable rounded-lg p-2"
                             style={{
                               backgroundColor: 'var(--khatma-accent-soft)',
@@ -204,19 +227,26 @@ export const CommandPalette: React.FC<Props> = ({
                 </div>
               )}
 
+              {matchedGames.length + themes.length + actions.length === 0 && (
+                <p className="px-2 py-6 text-center text-xs text-slate-400">
+                  {isAr ? 'لا توجد نتائج. جرّب كلمة أخرى.' : 'No results. Try another word.'}
+                </p>
+              )}
+
               {/* Quick Theme Switcher */}
-              <div>
+              <div hidden={themes.length === 0}>
                 <p className="mb-1.5 flex items-center gap-1.5 px-2 text-[11px] font-bold text-slate-400">
                   <Palette className="h-3 w-3" />
-                  تبديل المظهر الفوري
+                  {isAr ? 'تبديل المظهر الفوري' : 'Switch theme'}
                 </p>
                 <div className="grid grid-cols-5 gap-1.5 px-1">
-                  {QUESTA_THEMES.map((t) => {
+                  {themes.map((t) => {
                     const active = (currentTheme ?? 'obsidian-gold') === t.id;
                     return (
                       <button
                         key={t.id}
                         type="button"
+                        data-result
                         onClick={() => {
                           onSelectTheme(t.id);
                           onClose();
@@ -233,23 +263,24 @@ export const CommandPalette: React.FC<Props> = ({
                           className="h-3 w-3 rounded-full"
                           style={{ backgroundColor: t.accent }}
                         />
-                        <span className="truncate max-w-full">{t.nameAr}</span>
+                        <span className="truncate max-w-full">{isAr ? t.nameAr : t.nameEn}</span>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div>
+              <div hidden={actions.length === 0}>
                 <p className="mb-1.5 flex items-center gap-1.5 px-2 text-[11px] font-bold text-slate-400">
                   <Command className="h-3 w-3" />
-                  أوامر سريعة
+                  {isAr ? 'أوامر سريعة' : 'Quick commands'}
                 </p>
                 <div className="space-y-1">
                   {actions.map((act) => (
                     <button
                       key={act.id}
                       type="button"
+                      data-result
                       onClick={() => {
                         onAction(act.id);
                         onClose();
