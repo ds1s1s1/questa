@@ -1,6 +1,6 @@
 [package]
 name = "questa-setup"
-version = "1.0.0"
+version = "1.0.1"
 description = "Questa Windows Installer"
 authors = ["Questa Contributors"]
 edition = "2021"

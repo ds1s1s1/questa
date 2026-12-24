@@ -199,7 +199,7 @@ cargo test --lib --manifest-path installer/src-tauri/Cargo.toml
 <!-- badges -->
 
 [badge-download]: https://img.shields.io/badge/Download_Latest-Questa--Setup.exe-E5A93C?style=for-the-badge&logo=windows&logoColor=0D0E12&labelColor=1A1A1A
-[badge-version]: https://img.shields.io/badge/release-v1.0.0-E5A93C?style=for-the-badge&labelColor=1A1A1A
+[badge-version]: https://img.shields.io/badge/release-v1.0.1-E5A93C?style=for-the-badge&labelColor=1A1A1A
 [badge-windows]: https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-E5A93C?style=for-the-badge&logo=windows&logoColor=white&labelColor=1A1A1A
 [badge-stack]: https://img.shields.io/badge/Electron%2045-React%20+%20TS-61DAFB?style=for-the-badge&logo=electron&logoColor=white&labelColor=1A1A1A
 [badge-fuses]: https://img.shields.io/badge/Electron%20Fuses-9%2F9%20Hardened-22C55E?style=for-the-badge&logo=shield&logoColor=white&labelColor=1A1A1A
