@@ -200,6 +200,8 @@ export const App: React.FC = () => {
         setInstallError(p.stepKey || 'Unknown installation error');
         setCancelling(false);
       } else if (p.status === 'complete' || p.percent >= 100) {
+        // The folder it really went into, for example D:\Games\Questa when D:\Games was typed
+        if (p.stepKey) setDestDir(p.stepKey);
         setCancelling(false);
         setDirection(1);
         setStep('complete');

@@ -5,9 +5,14 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
+use windows::core::{Interface, HSTRING};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+};
+use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use winreg::enums::*;
 use winreg::RegKey;
 use zip::ZipArchive;
@@ -16,6 +21,43 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const SFX_MAGIC: &[u8; 8] = b"QSTASFX1";
 const TARGET_VERSION: &str = env!("QUESTA_APP_VERSION");
 const UNINSTALL_REG_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Questa";
+const PUBLISHER: &str = "Questa Contributors";
+
+/// Everything Questa puts in its folder. Upgrade and uninstall touch these names only,
+/// so other files in the same folder always survive.
+const PROGRAM_DIRS: &[&str] = &["locales", "resources"];
+const PROGRAM_FILES: &[&str] = &[
+    "Questa.exe",
+    "Khatma.exe",
+    "Uninstall-Questa.cmd",
+    "installer_prefs.json",
+    "LICENSE",
+    "LICENSE.electron.txt",
+    "LICENSES.chromium.html",
+    "chrome_100_percent.pak",
+    "chrome_200_percent.pak",
+    "resources.pak",
+    "d3dcompiler_47.dll",
+    "dxcompiler.dll",
+    "dxil.dll",
+    "electron_wer.dll",
+    "ffmpeg.dll",
+    "libEGL.dll",
+    "libGLESv2.dll",
+    "vk_swiftshader.dll",
+    "vk_swiftshader_icd.json",
+    "vulkan-1.dll",
+    "icudtl.dat",
+    "snapshot_blob.bin",
+    "v8_context_snapshot.bin",
+    "version",
+];
+/// New files wait here until all of them are ready, and the old ones wait here until the new ones are in place.
+const STAGING_DIR: &str = ".questa-staging";
+const OLD_DIR: &str = ".questa-old";
+
+/// One install at a time. A cancelled run finishes its cleanup before the next one starts.
+static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 
 #[link(name = "kernel32")]
 extern "system" {
@@ -53,7 +95,34 @@ fn apply_native_dwm_frame(window: &tauri::WebviewWindow) {
 }
 
 struct InstallerState {
-    cancel_flag: Arc<AtomicBool>,
+    /// Belongs to the current run only, so starting again cannot revive a cancelled one
+    cancel_flag: Mutex<Arc<AtomicBool>>,
+}
+
+impl InstallerState {
+    fn cancel(&self) {
+        if let Ok(flag) = self.cancel_flag.lock() {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn new_run(&self) -> Arc<AtomicBool> {
+        self.cancel();
+        let fresh = Arc::new(AtomicBool::new(false));
+        if let Ok(mut flag) = self.cancel_flag.lock() {
+            *flag = Arc::clone(&fresh);
+        }
+        fresh
+    }
+}
+
+/// Windows PowerShell by full path: a bare name would first be looked up next to the setup file, in Downloads
+fn powershell(script: &str) -> Command {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let mut cmd = Command::new(Path::new(&root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
+    cmd.args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+        .creation_flags(CREATE_NO_WINDOW);
+    cmd
 }
 
 #[derive(Serialize)]
@@ -234,11 +303,58 @@ fn is_safe_questa_install_dir(dir: &Path) -> bool {
             }
         }
     }
-    // Must contain a Questa program marker and never user-data files (questa.db / secrets.bin)
-    let has_marker = dir.join("Questa.exe").is_file()
-        || dir.join("Uninstall-Questa.cmd").is_file()
-        || dir.join("resources").join("app.asar").is_file();
-    has_marker && !dir.join("questa.db").is_file() && !dir.join("secrets.bin").is_file()
+    // Must contain a Questa program marker and never user-data files (questa.db / secrets.bin).
+    // resources\app.asar is no marker: every Electron app has one.
+    let has_marker = ["Questa.exe", "Khatma.exe", "Uninstall-Questa.cmd"]
+        .iter()
+        .any(|name| dir.join(name).is_file());
+    (has_marker || has_only_program_entries(dir))
+        && !dir.join("questa.db").is_file()
+        && !dir.join("secrets.bin").is_file()
+}
+
+fn is_program_entry(name: &str) -> bool {
+    PROGRAM_DIRS
+        .iter()
+        .chain(PROGRAM_FILES)
+        .chain(&[STAGING_DIR, OLD_DIR])
+        .any(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// True for what a cancelled or broken install left behind
+fn has_only_program_entries(dir: &Path) -> bool {
+    let names: Vec<String> = fs::read_dir(dir)
+        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    !names.is_empty() && names.iter().all(|n| is_program_entry(n))
+}
+
+/// The folder Questa really goes into. A folder that holds other things gets a "Questa" subfolder.
+fn resolve_install_dir(typed: &str) -> Result<PathBuf, String> {
+    let typed = typed.trim().trim_matches('"');
+    let dir = if typed.is_empty() || typed.contains("%LOCALAPPDATA%") {
+        expand_default_dir()
+    } else {
+        PathBuf::from(typed)
+    };
+    let climbs = dir.components().any(|c| matches!(c, std::path::Component::ParentDir));
+    if !dir.is_absolute() || climbs {
+        return Err(format!("Please enter a full folder path, for example D:\\Questa (got: {typed})"));
+    }
+    let free_to_use = |d: &Path| {
+        d.parent().is_some()
+            && (!d.exists()
+                || is_safe_questa_install_dir(d)
+                || fs::read_dir(d).map(|mut rd| rd.next().is_none()).unwrap_or(false))
+    };
+    if free_to_use(&dir) {
+        return Ok(dir);
+    }
+    let sub = dir.join("Questa");
+    if free_to_use(&sub) {
+        return Ok(sub);
+    }
+    Err(format!("{} already holds other files. Please choose another folder.", sub.display()))
 }
 
 fn detect_existing_install_dir() -> Option<PathBuf> {
@@ -290,61 +406,109 @@ fn remove_dir_with_retry(dir: &Path) -> io::Result<()> {
     Err(last_err.unwrap_or_else(|| io::Error::other("remove_dir_all failed")))
 }
 
-fn cleanup_previous_install(dest: &Path, prev_dir: Option<&Path>) -> Result<(), String> {
-    if dest.exists() {
-        if is_safe_questa_install_dir(dest) {
-            remove_dir_with_retry(dest)
-                .map_err(|e| format!("Failed removing previous installation at {}: {e}", dest.display()))?;
-        } else {
-            // Remove only known Questa program artifacts if dest is a shared/partial folder
-            for sub in ["resources", "locales"] {
-                let p = dest.join(sub);
-                if p.is_dir() {
-                    let _ = remove_dir_with_retry(&p);
-                }
-            }
-            for file in [
-                "Questa.exe",
-                "Khatma.exe",
-                "Uninstall-Questa.cmd",
-                "installer_prefs.json",
-                "LICENSE.electron.txt",
-                "LICENSES.chromium.html",
-                "chrome_100_percent.pak",
-                "chrome_200_percent.pak",
-                "resources.pak",
-                "icudtl.dat",
-                "snapshot_blob.bin",
-                "v8_context_snapshot.bin",
-                "version",
-            ] {
-                let p = dest.join(file);
-                if p.is_file() {
-                    let _ = fs::remove_file(&p);
-                }
-            }
-            if let Ok(rd) = fs::read_dir(dest) {
-                for ent in rd.flatten() {
-                    let p = ent.path();
-                    if p.is_file()
-                        && p.extension()
-                            .and_then(|x| x.to_str())
-                            .map(|ext| ext.eq_ignore_ascii_case("dll"))
-                            .unwrap_or(false)
-                    {
-                        let _ = fs::remove_file(&p);
-                    }
-                }
-            }
+fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
+    // Virus scanners and a closing app hold files for a moment
+    for _ in 0..8 {
+        if fs::rename(from, to).is_ok() {
+            return Ok(());
         }
+        std::thread::sleep(std::time::Duration::from_millis(250));
     }
+    fs::rename(from, to)
+}
 
-    if let Some(prev) = prev_dir {
-        if prev.exists() && norm_win_path(prev) != norm_win_path(dest) && is_safe_questa_install_dir(prev) {
-            let _ = remove_dir_with_retry(prev);
+/// Swaps the new files in. If any step fails, the previous version is put back as it was.
+fn swap_in_new_version(dest: &Path) -> Result<(), String> {
+    let staging = dest.join(STAGING_DIR);
+    let old = dest.join(OLD_DIR);
+    if old.exists() {
+        remove_dir_with_retry(&old).map_err(|e| format!("Failed removing {}: {e}", old.display()))?;
+    }
+    fs::create_dir(&old).map_err(|e| format!("Failed creating {}: {e}", old.display()))?;
+
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut swap = || -> Result<(), String> {
+        let mut move_entry = |from: PathBuf, to: PathBuf| {
+            rename_with_retry(&from, &to).map_err(|e| format!("Failed replacing {}: {e}", from.display()))?;
+            moved.push((from, to));
+            Ok::<(), String>(())
+        };
+        let list = |dir: &Path| -> Result<Vec<std::ffi::OsString>, String> {
+            fs::read_dir(dir)
+                .and_then(|rd| rd.map(|e| e.map(|e| e.file_name())).collect())
+                .map_err(|e| format!("Failed reading {}: {e}", dir.display()))
+        };
+        let fresh = list(&staging)?;
+        for name in list(dest)? {
+            let text = name.to_string_lossy();
+            let ours = PROGRAM_DIRS.iter().chain(PROGRAM_FILES).any(|k| k.eq_ignore_ascii_case(&text));
+            if ours || fresh.contains(&name) {
+                move_entry(dest.join(&name), old.join(&name))?;
+            }
+        }
+        for name in fresh {
+            move_entry(staging.join(&name), dest.join(&name))?;
+        }
+        Ok(())
+    };
+    if let Err(e) = swap() {
+        for (from, to) in moved.iter().rev() {
+            let _ = rename_with_retry(to, from);
+        }
+        let _ = fs::remove_dir(&old); // only when empty: never drops a file that could not go back
+        return Err(e);
+    }
+    let _ = fs::remove_dir(&staging);
+    let _ = remove_dir_with_retry(&old);
+    Ok(())
+}
+
+/// Removes Questa's own files, and the folder too if nothing else is in it
+fn remove_program_files(dir: &Path) {
+    for name in PROGRAM_DIRS.iter().chain(&[STAGING_DIR, OLD_DIR]) {
+        let p = dir.join(name);
+        if p.is_dir() {
+            let _ = remove_dir_with_retry(&p);
         }
     }
-    Ok(())
+    for name in PROGRAM_FILES {
+        let _ = fs::remove_file(dir.join(name));
+    }
+    let _ = fs::remove_dir(dir);
+}
+
+/// Unpacks next to the installed version and swaps at the end. Until then cancelling, a full disk or
+/// a damaged download leaves the installed version untouched. Returns None when cancelled.
+fn install_files<F: FnMut(ProgressPayload)>(
+    exe_path: &Path,
+    dest: &Path,
+    cancel: &AtomicBool,
+    before_swap: impl FnOnce(),
+    on_progress: F,
+) -> Result<Option<usize>, String> {
+    let staging = dest.join(STAGING_DIR);
+    if staging.exists() {
+        remove_dir_with_retry(&staging).map_err(|e| format!("Failed removing {}: {e}", staging.display()))?;
+    }
+    fs::create_dir_all(&staging).map_err(|e| format!("Failed creating destination folder: {e}"))?;
+
+    let mut result = extract_sfx_payload(exe_path, &staging, cancel, on_progress);
+    if matches!(result, Ok(Some(_)))
+        && !(staging.join("Questa.exe").is_file() && staging.join("resources").join("app.asar").is_file())
+    {
+        result = Err("Extracted payload is missing Questa.exe or app.asar".to_string());
+    }
+    if matches!(result, Ok(Some(_))) {
+        before_swap();
+        if let Err(e) = swap_in_new_version(dest) {
+            result = Err(e);
+        }
+    }
+    if !matches!(result, Ok(Some(_))) {
+        let _ = remove_dir_with_retry(&staging);
+        let _ = fs::remove_dir(dest); // only when empty
+    }
+    result
 }
 
 fn cleanup_user_data_for_clean_install(appdata_questa: &Path) -> Result<(), String> {
@@ -380,6 +544,13 @@ fn cleanup_user_data_for_clean_install(appdata_questa: &Path) -> Result<(), Stri
         .map_err(|e| format!("Failed wiping user data directory {}: {e}", appdata_questa.display()))
 }
 
+/// Other products are called Questa too (Siemens Questa Sim), so the name alone proves nothing
+fn is_own_uninstall_entry(display: &str, publisher: &str) -> bool {
+    let publisher = publisher.trim();
+    display.to_lowercase().starts_with("questa")
+        && (publisher.eq_ignore_ascii_case(PUBLISHER) || publisher.eq_ignore_ascii_case("Questa"))
+}
+
 fn cleanup_duplicate_uninstall_entries() {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let Ok(uninst) = hkcu.open_subkey_with_flags(
@@ -394,14 +565,9 @@ fn cleanup_duplicate_uninstall_entries() {
             continue;
         }
         if let Ok(sub) = uninst.open_subkey(&name) {
-            let dn: String = sub.get_value("DisplayName").unwrap_or_default();
-            let pub_str: String = sub.get_value("Publisher").unwrap_or_default();
-            let dnl = dn.to_lowercase();
-            if dnl == "questa"
-                || dnl == "questa (كويستا)"
-                || dnl.starts_with("questa ")
-                || (dnl.contains("questa") && pub_str.to_lowercase().contains("questa"))
-            {
+            let display: String = sub.get_value("DisplayName").unwrap_or_default();
+            let publisher: String = sub.get_value("Publisher").unwrap_or_default();
+            if is_own_uninstall_entry(&display, &publisher) {
                 to_remove.push(name);
             }
         }
@@ -412,19 +578,9 @@ fn cleanup_duplicate_uninstall_entries() {
 }
 
 fn free_disk_mb(path: &Path) -> u64 {
-    let probe = if path.exists() {
-        path.to_path_buf()
-    } else if let Some(p) = path.parent() {
-        if p.exists() {
-            p.to_path_buf()
-        } else {
-            expand_default_dir()
-                .parent()
-                .unwrap_or(Path::new(r"C:\"))
-                .to_path_buf()
-        }
-    } else {
-        PathBuf::from(r"C:\")
+    // The folder may not exist yet: ask about its closest parent that does. No such drive means 0.
+    let Some(probe) = path.ancestors().find(|p| p.is_absolute() && p.exists()) else {
+        return 0;
     };
     let mut wide: Vec<u16> = probe.to_string_lossy().encode_utf16().collect();
     wide.push(0);
@@ -460,26 +616,14 @@ fn detect_sfx_bounds(exe_path: &Path) -> Option<(u64, u64)> {
     Some((offset, len))
 }
 
+const STOP_SCRIPT: &str = "$p = $env:QUESTA_DIR.TrimEnd('\\') + '\\'; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($p, [StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('Questa.exe','Khatma.exe') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output 'STOPPED' }";
+
+/// Stops Questa.exe / Khatma.exe that run from inside these folders, and nothing else
 fn stop_running_questa_processes(dirs: &[&Path]) {
-    // Strictly stop Questa.exe / Khatma.exe running inside the target or previous install dirs only
     let mut stopped_any = false;
     for dir in dirs {
-        let d_str = dir.to_string_lossy().replace('\'', "''");
-        if d_str.len() < 4 {
-            continue;
-        }
-        let ps = format!(
-            "$p = '{}'; $procs = Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.StartsWith($p, [StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('Questa.exe','Khatma.exe') }}; if ($procs) {{ $procs | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}; Write-Output 'STOPPED' }}",
-            d_str
-        );
-        if let Ok(out) = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &ps])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-        {
-            if String::from_utf8_lossy(&out.stdout).contains("STOPPED") {
-                stopped_any = true;
-            }
+        if let Ok(out) = powershell(STOP_SCRIPT).env("QUESTA_DIR", dir).output() {
+            stopped_any |= String::from_utf8_lossy(&out.stdout).contains("STOPPED");
         }
     }
     if stopped_any {
@@ -492,7 +636,7 @@ fn extract_sfx_payload<F>(
     dest: &Path,
     cancel: &AtomicBool,
     mut on_progress: F,
-) -> Result<usize, String>
+) -> Result<Option<usize>, String>
 where
     F: FnMut(ProgressPayload),
 {
@@ -511,7 +655,7 @@ where
 
     for i in 0..total {
         if cancel.load(Ordering::SeqCst) {
-            return Ok(0);
+            return Ok(None);
         }
         let mut entry = archive
             .by_index(i)
@@ -566,33 +710,54 @@ where
         }
     }
 
-    Ok(files_extracted)
+    Ok(Some(files_extracted))
 }
 
-fn create_shortcut(lnk_path: &Path, target_exe: &Path, working_dir: &Path) {
+/// Uses the shell directly: the scripting object (WScript.Shell) loses letters outside the Windows code page,
+/// for example an Arabic user name on an English Windows
+fn create_shortcut(lnk_path: &Path, target_exe: &Path, working_dir: &Path) -> windows::core::Result<()> {
     if let Some(parent) = lnk_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let esc = |p: &Path| p.to_string_lossy().replace('\'', "''");
-    let script = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='Questa — Steam Completion Scheduler & Profile Hub';$s.Save()",
-        esc(lnk_path),
-        esc(target_exe),
-        esc(working_dir),
-        esc(target_exe)
-    );
-    let _ = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        link.SetPath(&HSTRING::from(target_exe))?;
+        link.SetWorkingDirectory(&HSTRING::from(working_dir))?;
+        link.SetIconLocation(&HSTRING::from(target_exe), 0)?;
+        link.SetDescription(&HSTRING::from("Questa — Steam Completion Scheduler & Profile Hub"))?;
+        link.cast::<IPersistFile>()?.Save(&HSTRING::from(lnk_path), true)
+    }
 }
 
-fn build_uninstall_cmd(dest: &Path) -> String {
+/// The part of the uninstaller that deletes files. It deletes Questa's own names, and the folder only
+/// if it is empty afterwards. The last line ends the script before deleting it.
+fn uninstall_file_lines() -> String {
+    let dirs = [PROGRAM_DIRS, &[STAGING_DIR, OLD_DIR]].concat().join(" ");
+    let files: Vec<&str> = PROGRAM_FILES.iter().copied().filter(|f| *f != "Uninstall-Questa.cmd").collect();
     format!(
-        "@echo off\r\nsetlocal\r\npowershell -NoProfile -NonInteractive -WindowStyle Hidden -Command \"$p='{}'; Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.StartsWith($p, [StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('Questa.exe','Khatma.exe') }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}\" >nul 2>&1\r\ndel /F /Q \"%USERPROFILE%\\Desktop\\Questa.lnk\" >nul 2>&1\r\ndel /F /Q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Questa.lnk\" >nul 2>&1\r\nreg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Questa\" /f >nul 2>&1\r\nreg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" /v \"Questa\" /f >nul 2>&1\r\nrmdir /S /Q \"{}\"\r\n",
-        dest.to_string_lossy().replace('\'', "''"),
-        dest.to_string_lossy()
+        "for %%D in ({dirs}) do rmdir /S /Q \"%QUESTA_DIR%%%D\" >nul 2>&1\r\nfor %%F in ({}) do del /F /Q \"%QUESTA_DIR%%%F\" >nul 2>&1\r\n(goto) 2>nul & del /F /Q \"%~f0\" & rmdir \"%QUESTA_DIR%\" 2>nul\r\n",
+        files.join(" ")
     )
+}
+
+/// Plain ASCII on purpose. cmd reads a script in the old Windows code page, so an install path written
+/// into it breaks for Arabic user names; %~dp0 gives the folder of the script instead.
+fn build_uninstall_cmd() -> String {
+    let ps = r#""%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -Command"#;
+    [
+        "@echo off".to_string(),
+        "setlocal DisableDelayedExpansion".to_string(),
+        r#"set "QUESTA_DIR=%~dp0""#.to_string(),
+        r#"cd /d "%TEMP%""#.to_string(),
+        format!("{ps} \"{STOP_SCRIPT}\" >nul 2>&1"),
+        format!("{ps} \"Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Questa.lnk') -Force\" >nul 2>&1"),
+        r#"del /F /Q "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Questa.lnk" >nul 2>&1"#.to_string(),
+        r#"reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Questa" /f >nul 2>&1"#.to_string(),
+        r#"reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "Questa" /f >nul 2>&1"#.to_string(),
+        uninstall_file_lines(),
+    ]
+    .join("\r\n")
 }
 
 #[tauri::command]
@@ -630,16 +795,8 @@ fn check_disk_space(path: String) -> u64 {
 
 #[tauri::command]
 fn pick_install_dir(initial: String) -> Option<String> {
-    let init_esc = initial.replace('\'', "''");
-    let ps = format!(
-        "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.SelectedPath='{}'; if($d.ShowDialog() -eq 'OK'){{ Write-Output $d.SelectedPath }}",
-        init_esc
-    );
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", &ps])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
+    let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.SelectedPath=$env:QUESTA_DIR; if($d.ShowDialog() -eq 'OK'){ Write-Output $d.SelectedPath }";
+    let out = powershell(script).env("QUESTA_DIR", initial).output().ok()?;
     let picked = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if picked.is_empty() {
         None
@@ -650,14 +807,18 @@ fn pick_install_dir(initial: String) -> Option<String> {
 
 #[tauri::command]
 fn cancel_install(state: State<'_, InstallerState>) {
-    state.cancel_flag.store(true, Ordering::SeqCst);
+    state.cancel();
 }
 
 #[tauri::command]
 fn close_installer(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, InstallerState>) {
-    state.cancel_flag.store(true, Ordering::SeqCst);
+    state.cancel();
     let _ = window.hide();
-    app.exit(0);
+    // A run that is replacing files right now must finish or roll back first
+    std::thread::spawn(move || {
+        let _done = INSTALL_LOCK.lock();
+        app.exit(0);
+    });
 }
 
 fn append_error_log(log_path: &Path, message: &str) -> io::Result<()> {
@@ -678,10 +839,10 @@ fn log_setup_error(message: String) {
 
 #[tauri::command]
 fn start_install(app: AppHandle, state: State<'_, InstallerState>, options: InstallOptions) -> Result<(), String> {
-    state.cancel_flag.store(false, Ordering::SeqCst);
-    let cancel = Arc::clone(&state.cancel_flag);
+    let cancel = state.new_run();
 
     std::thread::spawn(move || {
+        let _one_at_a_time = INSTALL_LOCK.lock();
         let emit_err = |msg: String| {
             log_setup_error(msg.clone());
             let _ = app.emit(
@@ -699,10 +860,12 @@ fn start_install(app: AppHandle, state: State<'_, InstallerState>, options: Inst
             );
         };
 
-        let dest = if options.dest_dir.trim().is_empty() || options.dest_dir.contains("%LOCALAPPDATA%") {
-            expand_default_dir()
-        } else {
-            PathBuf::from(options.dest_dir.trim())
+        let dest = match resolve_install_dir(&options.dest_dir) {
+            Ok(dir) => dir,
+            Err(e) => {
+                emit_err(e);
+                return;
+            }
         };
         if let Some(ad) = expand_appdata_dir() {
             if is_overlapping_appdata_dir(&dest, &ad) {
@@ -715,49 +878,37 @@ fn start_install(app: AppHandle, state: State<'_, InstallerState>, options: Inst
                 return;
             }
         }
-        let prev_dir = detect_existing_install_dir();
-        let mut proc_dirs: Vec<&Path> = vec![dest.as_path()];
-        if let Some(ref prev) = prev_dir {
-            if norm_win_path(prev) != norm_win_path(&dest) {
-                proc_dirs.push(prev.as_path());
-            }
-        }
+        let prev_dir =
+            detect_existing_install_dir().filter(|prev| norm_win_path(prev) != norm_win_path(&dest));
 
-        stop_running_questa_processes(&proc_dirs);
-
-        if options.clean_install {
-            if let Some(ad) = expand_appdata_dir() {
-                if let Err(e) = cleanup_user_data_for_clean_install(&ad) {
+        let exe_path = std::env::current_exe().unwrap_or_default();
+        if detect_sfx_bounds(&exe_path).is_some() {
+            let stop_old = || {
+                let mut dirs = vec![dest.as_path()];
+                dirs.extend(prev_dir.as_deref());
+                stop_running_questa_processes(&dirs);
+            };
+            match install_files(&exe_path, &dest, &cancel, stop_old, |payload| {
+                let _ = app.emit("install-progress", payload);
+            }) {
+                Ok(Some(_)) => {}
+                Ok(None) => return,
+                Err(e) => {
                     emit_err(e);
                     return;
                 }
             }
-        }
-
-        // Remove stale app binaries while 100% preserving %APPDATA%\Questa (questa.db & DPAPI secrets)
-        if let Err(e) = cleanup_previous_install(&dest, prev_dir.as_deref()) {
-            emit_err(e);
-            return;
-        }
-        if let Err(e) = fs::create_dir_all(&dest) {
-            emit_err(format!("Failed creating destination folder: {e}"));
-            return;
-        }
-
-        let exe_path = std::env::current_exe().unwrap_or_default();
-        if detect_sfx_bounds(&exe_path).is_some() {
-            if let Err(e) = extract_sfx_payload(&exe_path, &dest, &cancel, |payload| {
-                let _ = app.emit("install-progress", payload);
-            }) {
-                emit_err(e);
-                return;
+            // The new version is in place: only now the old copy and, if asked for, the user data may go
+            if let Some(prev) = &prev_dir {
+                remove_program_files(prev);
             }
-            if cancel.load(Ordering::SeqCst) {
-                return;
-            }
-            if !dest.join("Questa.exe").is_file() {
-                emit_err("Extracted payload is missing Questa.exe".to_string());
-                return;
+            if options.clean_install {
+                if let Some(ad) = expand_appdata_dir() {
+                    if let Err(e) = cleanup_user_data_for_clean_install(&ad) {
+                        emit_err(e);
+                        return;
+                    }
+                }
             }
         } else {
             // Dev preview mode (unpacked stub without appended SFX payload)
@@ -781,10 +932,9 @@ fn start_install(app: AppHandle, state: State<'_, InstallerState>, options: Inst
                 );
                 std::thread::sleep(std::time::Duration::from_millis(160));
             }
-        }
-
-        if cancel.load(Ordering::SeqCst) {
-            return;
+            if cancel.load(Ordering::SeqCst) || fs::create_dir_all(&dest).is_err() {
+                return;
+            }
         }
 
         let prefs = serde_json::json!({
@@ -802,21 +952,26 @@ fn start_install(app: AppHandle, state: State<'_, InstallerState>, options: Inst
         );
 
         let uninst_cmd = dest.join("Uninstall-Questa.cmd");
-        let _ = fs::write(&uninst_cmd, build_uninstall_cmd(&dest));
+        let _ = fs::write(&uninst_cmd, build_uninstall_cmd());
 
         let target_exe = dest.join("Questa.exe");
-        if let Ok(up) = std::env::var("USERPROFILE") {
-            let desktop_lnk = PathBuf::from(up).join("Desktop").join("Questa.lnk");
+        // Asks Windows for the Desktop: with OneDrive backup it is not %USERPROFILE%\Desktop
+        if let Ok(desktop) = app.path().desktop_dir() {
+            let desktop_lnk = desktop.join("Questa.lnk");
             let _ = fs::remove_file(&desktop_lnk);
             if options.desktop_shortcut {
-                create_shortcut(&desktop_lnk, &target_exe, &dest);
+                if let Err(e) = create_shortcut(&desktop_lnk, &target_exe, &dest) {
+                    log_setup_error(format!("Shortcut {}: {e}", desktop_lnk.display()));
+                }
             }
         }
         if let Ok(ad) = std::env::var("APPDATA") {
             let start_lnk = PathBuf::from(ad).join(r"Microsoft\Windows\Start Menu\Programs\Questa.lnk");
             let _ = fs::remove_file(&start_lnk);
             if options.start_menu_shortcut {
-                create_shortcut(&start_lnk, &target_exe, &dest);
+                if let Err(e) = create_shortcut(&start_lnk, &target_exe, &dest) {
+                    log_setup_error(format!("Shortcut {}: {e}", start_lnk.display()));
+                }
             }
         }
 
@@ -825,7 +980,7 @@ fn start_install(app: AppHandle, state: State<'_, InstallerState>, options: Inst
         if let Ok((key, _)) = hkcu.create_subkey(UNINSTALL_REG_PATH) {
             let _ = key.set_value("DisplayName", &"Questa (كويستا)");
             let _ = key.set_value("DisplayVersion", &TARGET_VERSION);
-            let _ = key.set_value("Publisher", &"Questa Contributors");
+            let _ = key.set_value("Publisher", &PUBLISHER);
             let _ = key.set_value("InstallLocation", &dest.to_string_lossy().to_string());
             let _ = key.set_value("DisplayIcon", &target_exe.to_string_lossy().to_string());
             let _ = key.set_value("UninstallString", &format!("\"{}\"", uninst_cmd.to_string_lossy()));
@@ -845,7 +1000,7 @@ fn start_install(app: AppHandle, state: State<'_, InstallerState>, options: Inst
             "install-progress",
             ProgressPayload {
                 percent: 100,
-                step_key: "Done".into(),
+                step_key: dest.to_string_lossy().into_owned(),
                 phase: "shortcuts".into(),
                 status: "complete".into(),
                 files_done: 1,
@@ -861,11 +1016,7 @@ fn start_install(app: AppHandle, state: State<'_, InstallerState>, options: Inst
 
 #[tauri::command]
 fn launch_installed_app(path: String) -> Result<(), String> {
-    let dir = if path.trim().is_empty() || path.contains("%LOCALAPPDATA%") {
-        expand_default_dir()
-    } else {
-        PathBuf::from(path.trim())
-    };
+    let dir = resolve_install_dir(&path)?;
     let exe = dir.join("Questa.exe");
     if !exe.is_file() {
         return Err("Questa.exe not found in target folder".into());
@@ -921,13 +1072,9 @@ fn run_sfx_selftest(dest: &Path, out_json: Option<&Path>) -> Result<serde_json::
     }
     let is_upgrade = is_safe_questa_install_dir(dest);
     let prev_prefs = read_saved_prefs(Some(dest));
-    cleanup_previous_install(dest, None)?;
-    fs::create_dir_all(dest)
-        .map_err(|e| format!("Failed creating selftest destination folder: {e}"))?;
-
     let exe_path = std::env::current_exe().map_err(|e| format!("current_exe failed: {e}"))?;
     let cancel = AtomicBool::new(false);
-    let extracted_files = extract_sfx_payload(&exe_path, dest, &cancel, |_| {})?;
+    let extracted_files = install_files(&exe_path, dest, &cancel, || {}, |_| {})?.unwrap_or(0);
 
     let has_questa_exe = dest.join("Questa.exe").is_file();
     let has_app_asar = dest.join("resources").join("app.asar").is_file();
@@ -953,7 +1100,7 @@ fn run_sfx_selftest(dest: &Path, out_json: Option<&Path>) -> Result<serde_json::
     .map_err(|e| format!("Failed writing installer_prefs.json: {e}"))?;
 
     let uninst_cmd = dest.join("Uninstall-Questa.cmd");
-    let _ = fs::write(&uninst_cmd, build_uninstall_cmd(dest));
+    let _ = fs::write(&uninst_cmd, build_uninstall_cmd());
 
     let report = serde_json::json!({
         "ok": true,
@@ -1009,7 +1156,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(InstallerState {
-            cancel_flag: Arc::new(AtomicBool::new(false)),
+            cancel_flag: Mutex::new(Arc::new(AtomicBool::new(false))),
         })
         .setup(|app| {
             if let Some(win) = app.get_webview_window("main") {
@@ -1097,7 +1244,7 @@ mod tests {
         let mut updates = Vec::new();
         let count = extract_sfx_payload(&exe, &dest, &cancel, |p| updates.push(p))
             .expect("roundtrip SFX extraction should succeed");
-        assert_eq!(count, 2);
+        assert_eq!(count, Some(2));
         assert!(!updates.is_empty());
         assert_eq!(fs::read(dest.join("Questa.exe")).unwrap(), b"MZ-QUESTA-TEST");
         assert_eq!(fs::read(dest.join("resources/app.asar")).unwrap(), b"ASAR-PAYLOAD-QUESTA");
@@ -1130,35 +1277,216 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// A setup file whose payload holds these entries
+    fn fake_setup(dir: &Path, entries: &[(&str, &[u8])]) -> PathBuf {
+        let mut zip_bytes = Vec::new();
+        let mut zw = ZipWriter::new(Cursor::new(&mut zip_bytes));
+        for (name, data) in entries {
+            zw.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zw.write_all(data).unwrap();
+        }
+        zw.finish().unwrap();
+        let mut blob = b"STUB".to_vec();
+        blob.extend_from_slice(&zip_bytes);
+        blob.extend_from_slice(&4u64.to_le_bytes());
+        blob.extend_from_slice(&(zip_bytes.len() as u64).to_le_bytes());
+        blob.extend_from_slice(SFX_MAGIC);
+        let exe = dir.join("setup.exe");
+        fs::write(&exe, blob).unwrap();
+        exe
+    }
+
+    const NEW_VERSION: &[(&str, &[u8])] =
+        &[("Questa.exe", b"new"), ("new.dll", b"new"), ("resources/app.asar", b"new")];
+
+    /// An installed 1.0.0 in a folder that also holds a file of the user
+    fn old_version(dir: &Path) {
+        fs::create_dir_all(dir.join("resources")).unwrap();
+        for name in ["Questa.exe", "ffmpeg.dll", "resources/app.asar", "resources/stale.bin", "my-save.sav"] {
+            fs::write(dir.join(name), b"old").unwrap();
+        }
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> =
+            fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        out.sort();
+        out
+    }
+
     #[test]
-    fn upgrade_cleanup_preserves_user_data_and_removes_stale_app_files() {
+    fn upgrade_replaces_program_files_and_keeps_everything_else() {
         let root = temp_test_dir("upgrade");
-        let old_dir = root.join("old-questa");
-        let new_dir = root.join("new-questa");
-        let user_data = root.join("appdata-questa");
+        let dest = root.join("ألعابي & 100% ’q’");
+        old_version(&dest);
+        let setup = fake_setup(&root, NEW_VERSION);
+        let mut stopped = false;
+        let run = install_files(&setup, &dest, &AtomicBool::new(false), || stopped = true, |_| {});
+        assert_eq!(run, Ok(Some(3)));
+        assert!(stopped);
+        assert_eq!(names(&dest), ["Questa.exe", "my-save.sav", "new.dll", "resources"]);
+        assert_eq!(names(&dest.join("resources")), ["app.asar"]);
+        assert_eq!(fs::read(dest.join("Questa.exe")).unwrap(), b"new");
+        let _ = fs::remove_dir_all(&root);
+    }
 
-        fs::create_dir_all(old_dir.join("resources")).unwrap();
-        fs::write(old_dir.join("Questa.exe"), b"old-exe").unwrap();
-        fs::write(old_dir.join("resources").join("app.asar"), b"old-asar").unwrap();
+    #[test]
+    fn cancelled_or_damaged_setup_leaves_the_old_version_working() {
+        let root = temp_test_dir("cancel");
+        let dest = root.join("Questa");
+        old_version(&dest);
+        let before = names(&dest);
+        let setup = fake_setup(&root, NEW_VERSION);
 
-        fs::create_dir_all(new_dir.join("resources")).unwrap();
-        fs::write(new_dir.join("Questa.exe"), b"prev-exe").unwrap();
-        fs::write(new_dir.join("stale.dll"), b"stale-dll").unwrap();
+        let cancel = AtomicBool::new(false);
+        let run = install_files(&setup, &dest, &cancel, || panic!("must not reach the swap"), |_| {
+            cancel.store(true, Ordering::SeqCst)
+        });
+        assert_eq!(run, Ok(None));
+        assert_eq!(names(&dest), before);
 
-        fs::create_dir_all(&user_data).unwrap();
-        fs::write(user_data.join("questa.db"), b"SQLITE-DB").unwrap();
-        fs::write(user_data.join("secrets.bin"), b"DPAPI-BLOB").unwrap();
+        let incomplete = fake_setup(&root, &[("Questa.exe", b"new")]);
+        assert!(install_files(&incomplete, &dest, &AtomicBool::new(false), || {}, |_| {}).is_err());
+        assert_eq!(names(&dest), before);
+        assert_eq!(fs::read(dest.join("Questa.exe")).unwrap(), b"old");
 
-        assert!(is_safe_questa_install_dir(&old_dir));
-        assert!(is_safe_questa_install_dir(&new_dir));
-        assert!(!is_safe_questa_install_dir(&user_data), "must never flag user-data dir as install dir");
+        // Cancelling a first install leaves no folder behind
+        let fresh = root.join("Fresh");
+        assert_eq!(install_files(&setup, &fresh, &AtomicBool::new(true), || {}, |_| {}), Ok(None));
+        assert!(!fresh.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 
-        cleanup_previous_install(&new_dir, Some(&old_dir)).unwrap();
-        assert!(!old_dir.exists());
-        assert!(!new_dir.exists());
-        assert!(user_data.join("questa.db").is_file());
-        assert!(user_data.join("secrets.bin").is_file());
+    #[test]
+    fn file_in_use_rolls_the_upgrade_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = temp_test_dir("locked");
+        let dest = root.join("Questa");
+        old_version(&dest);
+        let before = names(&dest);
+        let setup = fake_setup(&root, NEW_VERSION);
+        let locked = OpenOptions::new().read(true).share_mode(1).open(dest.join("resources/app.asar")).unwrap();
+        assert!(install_files(&setup, &dest, &AtomicBool::new(false), || {}, |_| {}).is_err());
+        assert_eq!(names(&dest), before);
+        drop(locked);
+        assert_eq!(fs::read(dest.join("Questa.exe")).unwrap(), b"old");
+        assert_eq!(names(&dest.join("resources")), ["app.asar", "stale.bin"]);
+        let _ = fs::remove_dir_all(&root);
+    }
 
+    #[test]
+    fn moving_to_a_new_folder_removes_only_program_files_from_the_old_one() {
+        let root = temp_test_dir("moved");
+        let shared = root.join("Games");
+        let own = root.join("Questa");
+        old_version(&shared);
+        old_version(&own);
+        fs::remove_file(own.join("my-save.sav")).unwrap();
+        remove_program_files(&shared);
+        remove_program_files(&own);
+        assert_eq!(names(&shared), ["my-save.sav"]);
+        assert!(!own.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_with_other_files_gets_a_subfolder() {
+        let root = temp_test_dir("resolve");
+        let games = root.join("Games");
+        // Another Electron app: it has resources\app.asar and its own dlls
+        fs::create_dir_all(games.join("resources")).unwrap();
+        fs::write(games.join("resources").join("app.asar"), b"other").unwrap();
+        fs::write(games.join("Other.exe"), b"other").unwrap();
+        assert!(!is_safe_questa_install_dir(&games));
+        let resolve = |p: &Path| resolve_install_dir(&p.to_string_lossy());
+        assert_eq!(resolve(&games), Ok(games.join("Questa")));
+
+        old_version(&games.join("Questa"));
+        assert_eq!(resolve(&games), Ok(games.join("Questa")));
+        assert_eq!(resolve(&games.join("Questa")), Ok(games.join("Questa")));
+        assert_eq!(resolve(&root.join("not there yet")), Ok(root.join("not there yet")));
+
+        fs::remove_file(games.join("Questa").join("Questa.exe")).unwrap();
+        assert!(resolve(&games).is_err(), "Games\\Questa now belongs to somebody else");
+        for bad in ["Questa", r"..\Questa", r"C:Questa", r"C:\Games\..\Windows"] {
+            assert!(resolve_install_dir(bad).is_err(), "{bad}");
+        }
+        assert_ne!(resolve_install_dir(r"C:\").unwrap(), PathBuf::from(r"C:\"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn leftovers_of_a_broken_install_are_reused() {
+        let root = temp_test_dir("leftover");
+        let dir = root.join("Questa");
+        fs::create_dir_all(dir.join("locales")).unwrap();
+        fs::write(dir.join("ffmpeg.dll"), b"x").unwrap();
+        assert_eq!(resolve_install_dir(&dir.to_string_lossy()), Ok(dir.clone()));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_our_own_uninstall_entries_are_replaced() {
+        assert!(is_own_uninstall_entry("Questa 1.0.0", "Questa Contributors"));
+        assert!(is_own_uninstall_entry("Questa (كويستا)", "Questa Contributors"));
+        assert!(!is_own_uninstall_entry("Questa Sim-64 2025.1", "Siemens EDA"));
+        assert!(!is_own_uninstall_entry("Questa", ""));
+        assert!(!is_own_uninstall_entry("Photo Tool", "Questa Contributors"));
+    }
+
+    #[test]
+    fn free_space_is_asked_for_the_right_drive() {
+        let tmp = std::env::temp_dir();
+        assert!(free_disk_mb(&tmp.join("no").join("such").join("folder")) > 0);
+        assert_eq!(free_disk_mb(Path::new("relative")), 0);
+    }
+
+    #[test]
+    fn a_new_run_does_not_revive_a_cancelled_one() {
+        let state = InstallerState { cancel_flag: Mutex::new(Arc::new(AtomicBool::new(false))) };
+        let first = state.new_run();
+        let second = state.new_run();
+        assert!(first.load(Ordering::SeqCst));
+        assert!(!second.load(Ordering::SeqCst));
+        state.cancel();
+        assert!(second.load(Ordering::SeqCst));
+    }
+
+    /// Runs only the lines that delete files, inside a temp folder. The registry and shortcut lines are not run.
+    #[test]
+    fn uninstaller_deletes_its_own_files_only() {
+        let root = temp_test_dir("uninstall");
+        for (folder, keeps) in [("سعد & 100% (x)", true), ("Own", false)] {
+            let dir = root.join(folder);
+            old_version(&dir);
+            if !keeps {
+                fs::remove_file(dir.join("my-save.sav")).unwrap();
+            }
+            let script = dir.join("Uninstall-Questa.cmd");
+            let head = "@echo off\r\nsetlocal DisableDelayedExpansion\r\nset \"QUESTA_DIR=%~dp0\"\r\ncd /d \"%TEMP%\"\r\n";
+            assert!(build_uninstall_cmd().starts_with(head));
+            fs::write(&script, format!("{head}{}", uninstall_file_lines())).unwrap();
+            Command::new(&script).creation_flags(CREATE_NO_WINDOW).output().unwrap();
+            if keeps {
+                assert_eq!(names(&dir), ["my-save.sav"]);
+            } else {
+                assert!(!dir.exists());
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn shortcut_works_for_any_folder_name() {
+        let root = temp_test_dir("shortcut");
+        let dir = root.join("سعد 日本 ’q’ & 100%");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Questa.exe"), b"x").unwrap();
+        let lnk = dir.join("Questa.lnk");
+        create_shortcut(&lnk, &dir.join("Questa.exe"), &dir).unwrap();
+        let raw = fs::read(&lnk).expect("shortcut was created");
+        let wanted: Vec<u8> = "سعد 日本 ’q’ & 100%\\Questa.exe".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+        assert!(raw.windows(wanted.len()).any(|w| w == wanted), "the full path is stored in the shortcut");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -1225,7 +1553,8 @@ mod tests {
 
     #[test]
     fn uninstall_script_cleans_shortcuts_and_hkcu_keys() {
-        let script = build_uninstall_cmd(Path::new(r"C:\Temp\QuestaTest"));
+        let script = build_uninstall_cmd();
+        assert!(script.is_ascii());
         assert!(script.contains(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Questa"));
         assert!(script.contains(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"));
         assert!(script.contains("Questa.lnk"));
