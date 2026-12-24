@@ -12,7 +12,7 @@
     "build": "npm run build:electron && npm run build:renderer",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
     "test": "vitest run",
-    "pack": "npm run build && electron-builder --win dir"
+    "pack": "npm run build && install-electron && electron-builder --win dir"
   },
   "dependencies": {
     "@khatma/shared": "*",

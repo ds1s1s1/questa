@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: installer/package-lock.json
+      - run: npm --prefix installer ci
+      - run: npm --prefix installer run build
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            installer/src-tauri/target
+          key: cargo-${{ hashFiles('installer/src-tauri/Cargo.lock') }}
+      - run: cargo test --locked --lib --manifest-path installer/src-tauri/Cargo.toml

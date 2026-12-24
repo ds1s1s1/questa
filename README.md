@@ -84,7 +84,7 @@ A **Warm Obsidian & Desert Gold** Windows desktop command center for Steam compl
 | **1-Click Steam Launch & Session Notes** | Launch straight via `steam://run/<appId>`, track play sessions automatically, and jot down **"Where Did I Leave Off?"** notes before closing. |
 | **52-Week Heatmap & Hall of Fame** | Visualize your yearly consistency on a **52-Week Activity Heatmap**, celebrate finished games in the **Hall of Fame**, and generate Year-in-Review cards. |
 | **Integrations & Ergonomics** | **Backloggd** import, **Discord Rich Presence**, **Gamepad** navigation, **Arabic-safe keyboard shortcuts** (`Ctrl+K` Command Palette), Zen Focus Mode, and 5 curated themes. |
-| **Optional 2-Way Cloud Sync & Web Companion** | Stay 100% local or optionally connect **Firebase** for two-way sync and a lightweight **Web Companion** (`apps/web`) with public shareable profiles. |
+| **Optional Web Companion** | Stay 100% local or optionally connect your own **Firebase** project to publish your schedule to a lightweight **Web Companion** (`apps/web`). A switch next to the sync button decides whether the profile is public. |
 
 <p align="right"><a href="#readme-top">&#9650; back to top</a></p>
 
@@ -110,7 +110,7 @@ Questa is built with defense-in-depth desktop hardening verified before every re
 
 - **Windows DPAPI Secret Vault:** Your Steam Web API Key and optional SteamGridDB key are encrypted at rest via Electron `safeStorage` (Windows DPAPI) and never exposed to renderer code or logs.
 - **Strict Sandbox & CSP:** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, validated IPC bridges, custom `questa-app://` and `questa-media://` protocols with path-traversal guards, and strict allowlisted external URL opening.
-- **Encrypted Local Backups & Zero Telemetry:** Export/import full backups encrypted with **AES-256-GCM + PBKDF2** (`210,000` iterations). Zero analytics, zero tracking pixels, zero third-party telemetry.
+- **Encrypted Local Backups & Zero Telemetry:** Export/import full backups encrypted with **AES-256-GCM**, with the key derived from your password by **scrypt**. Zero analytics, zero tracking pixels, zero third-party telemetry.
 - **Clean Shipped Artifacts:** Zero source maps (`.js.map`) in `app.asar`, zero bundled credentials, and SHA-256 verification via `SHA256SUMS.txt`.
 
 <p align="right"><a href="#readme-top">&#9650; back to top</a></p>
@@ -153,24 +153,26 @@ questa/
 
 ### Build & Run Locally
 
-**Requirements:** Node.js 22+ and npm 10+ on Windows 10/11 x64. Building the installer also needs Rust (`x86_64-pc-windows-msvc`).
+**Requirements:** Node.js 22.12+ and npm 10+ on Windows 10/11 x64. Building the installer also needs Rust (`x86_64-pc-windows-msvc`).
 
 ```bash
 # Install workspace dependencies
 npm install
 
-# Run shared build, unit & security tests, typechecks, and full production builds
-npm run build:shared
+# Run unit & security tests, typechecks, and full production builds
 npm test
 npm run typecheck
 npm run build
 
-# Package unpacked desktop build (apps/desktop/release/win-unpacked/Questa.exe)
+# Package unpacked desktop build, downloads Electron the first time (apps/desktop/release/win-unpacked/Questa.exe)
 npm run pack:desktop
 
 # Build custom Tauri v2 SFX Windows installer (apps/desktop/release/Questa-Setup.exe)
 npm --prefix installer install
 npm run dist:win
+
+# Installer tests, after at least one installer build (they only use temporary folders)
+cargo test --lib --manifest-path installer/src-tauri/Cargo.toml
 ```
 
 <p align="right"><a href="#readme-top">&#9650; back to top</a></p>
