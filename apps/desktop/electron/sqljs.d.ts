@@ -10,6 +10,7 @@ declare module 'sql.js' {
   export interface Database {
     run(sql: string, params?: unknown[]): Database;
     prepare(sql: string): SqlJsStatement;
+    exec(sql: string): Array<{ columns: string[]; values: unknown[][] }>;
     export(): Uint8Array;
     close(): void;
   }

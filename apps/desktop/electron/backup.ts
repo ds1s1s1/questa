@@ -74,14 +74,24 @@ export function writeAtomicFile(filePath: string, content: string | Buffer): voi
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
   const tmpPath = `${filePath}.tmp.${process.pid}`;
-  fs.writeFileSync(tmpPath, content);
+  // flush: without it a power cut can leave a renamed file full of zeros
+  fs.writeFileSync(tmpPath, content, { flush: true });
   fs.renameSync(tmpPath, filePath);
 }
 
-export async function writeAtomicFileAsync(filePath: string, content: string | Buffer): Promise<void> {
+export async function writeAtomicFileAsync(
+  filePath: string,
+  content: string | Buffer,
+  isStillNewest: () => boolean = () => true
+): Promise<void> {
   const dir = path.dirname(filePath);
   await fs.promises.mkdir(dir, { recursive: true });
   const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}`;
-  await fs.promises.writeFile(tmpPath, content);
-  await fs.promises.rename(tmpPath, filePath);
+  try {
+    await fs.promises.writeFile(tmpPath, content, { flush: true });
+    // Check and rename in one synchronous step, so an older write can never replace a newer one
+    if (isStillNewest()) fs.renameSync(tmpPath, filePath);
+  } finally {
+    fs.rmSync(tmpPath, { force: true });
+  }
 }
