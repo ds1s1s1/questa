@@ -153,7 +153,7 @@ questa/
 
 ### Build & Run Locally
 
-**Requirements:** Node.js 22+ and npm 10+ on Windows 10/11 x64.
+**Requirements:** Node.js 22+ and npm 10+ on Windows 10/11 x64. Building the installer also needs Rust (`x86_64-pc-windows-msvc`).
 
 ```bash
 # Install workspace dependencies
@@ -169,6 +169,7 @@ npm run build
 npm run pack:desktop
 
 # Build custom Tauri v2 SFX Windows installer (apps/desktop/release/Questa-Setup.exe)
+npm --prefix installer install
 npm run dist:win
 ```
 
