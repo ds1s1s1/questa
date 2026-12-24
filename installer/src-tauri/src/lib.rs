@@ -614,13 +614,25 @@ fn detect_sfx_bounds(exe_path: &Path) -> Option<(u64, u64)> {
     Some((offset, len))
 }
 
-const STOP_SCRIPT: &str = "$p = $env:QUESTA_DIR.TrimEnd('\\') + '\\'; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($p, [StringComparison]::OrdinalIgnoreCase) -and $_.Name -in @('Questa.exe','Khatma.exe') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output 'STOPPED' }";
+/// Asks a running Questa to quit (it saves the play session it is counting), and ends it by force only
+/// after 5 seconds. Compares full paths, so another program called Questa.exe is left alone.
+const STOP_SCRIPT: &str = "$p = $env:QUESTA_DIR.TrimEnd('\\') + '\\'; function Find-Questa { Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -in @(($p + 'Questa.exe'), ($p + 'Khatma.exe')) } }; if ($env:QUESTA_CAN_QUIT -and (Find-Questa)) { Start-Process -FilePath ($p + 'Questa.exe') -ArgumentList '--quit'; for ($i = 0; $i -lt 20 -and (Find-Questa); $i++) { Start-Sleep -Milliseconds 250 } }; Find-Questa | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output 'STOPPED' }";
 
-/// Stops Questa.exe / Khatma.exe that run from inside these folders, and nothing else
+/// 1.0.0 does not know --quit and would open a second window instead
+fn understands_quit(dir: &Path) -> bool {
+    read_saved_prefs(Some(dir)).installed_version.is_some_and(|v| v != "1.0.0")
+}
+
+/// Stops the Questa.exe / Khatma.exe of these folders, and nothing else
 fn stop_running_questa_processes(dirs: &[&Path]) {
     let mut stopped_any = false;
     for dir in dirs {
-        if let Ok(out) = powershell(STOP_SCRIPT).env("QUESTA_DIR", dir).output() {
+        let mut stop = powershell(STOP_SCRIPT);
+        stop.env("QUESTA_DIR", dir);
+        if understands_quit(dir) {
+            stop.env("QUESTA_CAN_QUIT", "1");
+        }
+        if let Ok(out) = stop.output() {
             stopped_any |= String::from_utf8_lossy(&out.stdout).contains("STOPPED");
         }
     }
@@ -748,14 +760,22 @@ fn build_uninstall_cmd() -> String {
         "setlocal DisableDelayedExpansion".to_string(),
         r#"set "QUESTA_DIR=%~dp0""#.to_string(),
         r#"cd /d "%TEMP%""#.to_string(),
+        r#"set "QUESTA_CAN_QUIT=1""#.to_string(),
         format!("{ps} \"{STOP_SCRIPT}\" >nul 2>&1"),
         format!("{ps} \"Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Questa.lnk') -Force\" >nul 2>&1"),
         r#"del /F /Q "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Questa.lnk" >nul 2>&1"#.to_string(),
-        r#"reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Questa" /f >nul 2>&1"#.to_string(),
-        r#"reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "Questa" /f >nul 2>&1"#.to_string(),
+        r#""%SystemRoot%\System32\reg.exe" delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Questa" /f >nul 2>&1"#.to_string(),
+        r#""%SystemRoot%\System32\reg.exe" delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "Questa" /f >nul 2>&1"#.to_string(),
         uninstall_file_lines(),
     ]
     .join("\r\n")
+}
+
+fn starts_with_windows() -> bool {
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
+        .and_then(|run| run.get_value::<String, _>("Questa"))
+        .is_ok()
 }
 
 #[tauri::command]
@@ -780,7 +800,8 @@ fn detect_environment() -> EnvInfo {
         saved_language: saved.language,
         saved_desktop_shortcut: saved.desktop_shortcut,
         saved_start_menu_shortcut: saved.start_menu_shortcut,
-        saved_launch_startup: saved.launch_startup,
+        // On an upgrade the real entry counts, not what was chosen at the last setup
+        saved_launch_startup: if is_upgrade { Some(starts_with_windows()) } else { saved.launch_startup },
         free_mb: free_disk_mb(&dir),
         has_user_data,
     }
@@ -1552,6 +1573,52 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// A stand-in for a running Questa: a copy of cmd.exe that waits for input
+    fn fake_questa(dir: &Path) -> std::process::Child {
+        fs::create_dir_all(dir).unwrap();
+        let exe = dir.join("Questa.exe");
+        fs::copy(Path::new(&std::env::var("SystemRoot").unwrap()).join(r"System32\cmd.exe"), &exe).unwrap();
+        Command::new(exe)
+            .args(["/d", "/c", "set /p x="])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn closes_only_the_questa_of_this_folder() {
+        let root = temp_test_dir("stop_إيقاف");
+        let ours = root.join("Questa");
+        let mut running = fake_questa(&ours);
+        let mut nested = fake_questa(&ours.join("tools"));
+        let mut other = fake_questa(&root.join("Questa 2"));
+        stop_running_questa_processes(&[&ours]);
+        let survivors = (nested.try_wait().unwrap().is_none(), other.try_wait().unwrap().is_none());
+        let _ = nested.kill();
+        let _ = other.kill();
+        let stopped = running.try_wait().unwrap().is_some();
+        let _ = running.kill();
+        for child in [&mut running, &mut nested, &mut other] {
+            let _ = child.wait();
+        }
+        assert!(stopped);
+        assert_eq!(survivors, (true, true));
+        let _ = remove_dir_with_retry(&root);
+    }
+
+    #[test]
+    fn asks_to_quit_only_versions_that_know_how() {
+        let root = temp_test_dir("can_quit");
+        assert!(!understands_quit(&root));
+        fs::write(root.join("installer_prefs.json"), r#"{"installedVersion":"1.0.0"}"#).unwrap();
+        assert!(!understands_quit(&root));
+        fs::write(root.join("installer_prefs.json"), r#"{"installedVersion":"1.0.1"}"#).unwrap();
+        assert!(understands_quit(&root));
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn uninstall_script_cleans_shortcuts_and_hkcu_keys() {
         let script = build_uninstall_cmd();
@@ -1559,6 +1626,7 @@ mod tests {
         assert!(script.contains(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Questa"));
         assert!(script.contains(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"));
         assert!(script.contains("Questa.lnk"));
+        assert!(script.contains("QUESTA_CAN_QUIT=1") && script.contains("'--quit'"));
         assert!(!script.contains("APPDATA%\\Questa") && !script.contains("@khatma"));
     }
 

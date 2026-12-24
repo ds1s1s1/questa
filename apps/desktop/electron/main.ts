@@ -830,13 +830,16 @@ function registerIpcHandlers(): void {
 
 // Two running copies would overwrite each other's questa.db, so a second start only shows the first one
 const isFirstInstance = app.requestSingleInstanceLock();
-if (!isFirstInstance) app.quit();
-app.on('second-instance', () => {
-  if (db) showMainWindow();
+// The setup and the uninstaller start "Questa.exe --quit" to close a running copy the normal way
+const isQuitRequest = process.argv.includes('--quit');
+if (!isFirstInstance || isQuitRequest) app.quit();
+app.on('second-instance', (_e, argv) => {
+  if (argv.includes('--quit')) app.quit();
+  else if (db) showMainWindow();
 });
 
 app.whenReady().then(async () => {
-  if (!isFirstInstance) return;
+  if (!isFirstInstance || isQuitRequest) return;
   try {
     const userDataDir = app.getPath('userData');
     db = new KhatmaDatabase(userDataDir);

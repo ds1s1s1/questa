@@ -285,7 +285,9 @@ export const App: React.FC = () => {
     } finally {
       window.setTimeout(() => {
         setCancelling(false);
-        navigateStep('welcome', -1);
+        setDirection(-1);
+        // Too late to cancel: the new version is already in place, so keep showing that
+        setStep((current) => (current === 'complete' ? current : 'welcome'));
       }, 220);
     }
   };
