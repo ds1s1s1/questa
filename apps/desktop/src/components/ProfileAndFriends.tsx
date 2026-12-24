@@ -24,7 +24,6 @@ import {
   ThumbsUp,
   Trophy,
   Upload,
-  UserCheck,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -84,7 +83,7 @@ interface Props {
   ) => void;
   onOpenExternal: (url: string) => void;
   onFetchBackloggdHtml: (username: string) => Promise<string>;
-  onSignInFirebase: (mode: 'google' | 'anonymous') => Promise<void>;
+  onSignInFirebase: () => Promise<void>;
   onPushSync: () => Promise<void>;
   onRefreshFriends: () => Promise<void>;
 }
@@ -1814,7 +1813,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                 <div className="flex items-center gap-2">
                   <Cloud className="h-5 w-5" style={{ color: cfg.accentColor }} />
                   <h3 className="text-sm font-extrabold text-white">
-                    {isAr ? 'المزامنة السحابية الثنائية (Electron ↔ Web)' : 'Two-Way Cloud Sync'}
+                    {isAr ? 'نشر بروفايلك على الموقع (Firebase)' : 'Publish to the Web Companion'}
                   </h3>
                 </div>
                 <p className="text-xs text-slate-300">
@@ -1822,27 +1821,28 @@ export const ProfileAndFriends: React.FC<Props> = ({
                     ? firebaseUserEmail
                       ? `${isAr ? 'متصل بالحساب:' : 'Signed in:'} ${firebaseUserEmail}${lastSyncAt ? ` • ${lastSyncAt.slice(0, 16)}` : ''}`
                       : isAr
-                        ? 'Firebase مهيأ — سجّل الدخول لبدء المزامنة.'
-                        : 'Firebase configured — sign in to sync.'
+                        ? 'Firebase مهيأ — سجّل الدخول لنشر بروفايلك.'
+                        : 'Firebase configured — sign in to publish.'
                     : isAr
                       ? 'أضف إعدادات Firebase في الإعدادات لتفعيل المزامنة السحابية.'
                       : 'Add Firebase config in Settings to enable cloud sync.'}
                 </p>
+                <label className="flex items-start gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={profile.isPublic}
+                    onChange={(e) => onSaveProfile({ ...profile, isPublic: e.target.checked })}
+                    className="mt-0.5 accent-amber-400"
+                  />
+                  {isAr
+                    ? 'بروفايل عام: أي شخص عنده الرابط يشوف ألعابك وملاحظاتك، وأصدقاؤك يلقونك. يتطبق عند المزامنة القادمة.'
+                    : 'Public profile: anyone with the link can see your games and notes, and friends can find you. Applies on the next sync.'}
+                </label>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={!firebaseConfigured}
-                    onClick={() => void onSignInFirebase('google')}
-                    className="pressable inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black disabled:opacity-40"
-                    style={{ backgroundColor: cfg.accentColor, color: '#090a0e' }}
-                  >
-                    <UserCheck className="h-3.5 w-3.5" />
-                    Google
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!firebaseConfigured}
-                    onClick={() => void onSignInFirebase('anonymous')}
+                    onClick={() => void onSignInFirebase()}
                     className="pressable inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs font-bold text-slate-200 disabled:opacity-40"
                   >
                     <Shield className="h-3.5 w-3.5" />

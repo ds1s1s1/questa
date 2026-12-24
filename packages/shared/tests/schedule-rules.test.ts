@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyAntiBurnoutOrder,
   applySwipeTriageAction,
+  applyScheduleOrder,
   applyVisibleOrder,
   buildPlayHeatmap,
   calculateSchedule,
@@ -253,5 +254,29 @@ describe('reordering a filtered list', () => {
 
   it('moves everything when the whole list is shown', () => {
     expect(ids(applyVisibleOrder(games, [...games].reverse()))).toBe('edcba');
+  });
+});
+
+describe('dragging on the website', () => {
+  const games = [
+    makeGame('now', { status: 'playing', order: 1 }),
+    makeGame('side', { status: 'side', order: 2 }),
+    makeGame('next', { order: 3 }),
+    makeGame('hold', { status: 'on_hold', order: 4 }),
+    makeGame('lib', { inSchedule: false, order: 5 }),
+  ];
+  const byId = (list: GameItem[]) => Object.fromEntries(list.map((g) => [g.id, g]));
+
+  it('keeps every game, also those that are not on the schedule', () => {
+    const next = byId(applyScheduleOrder(games, [games[2], games[0], games[1]]));
+    expect(Object.keys(next).sort()).toEqual(['hold', 'lib', 'next', 'now', 'side']);
+    expect([next.next.status, next.now.status, next.side.status]).toEqual(['playing', 'up_next', 'up_next']);
+    expect(next.hold).toBe(games[3]);
+    expect(next.lib).toBe(games[4]);
+  });
+
+  it('leaves the side game alone when it did not move', () => {
+    const next = byId(applyScheduleOrder(games, [games[0], games[1], games[2]]));
+    expect(next.side).toBe(games[1]);
   });
 });

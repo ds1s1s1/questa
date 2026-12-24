@@ -1,16 +1,11 @@
-import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import {
-  getAuth,
-  GoogleAuthProvider,
-  signInAnonymously,
-  signInWithPopup,
-  signOut,
-  type User,
-} from 'firebase/auth';
+import { deleteApp, initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import { getAuth, signInAnonymously, type User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
+  getDocs,
   getFirestore,
   onSnapshot,
   setDoc,
@@ -27,12 +22,17 @@ import {
   type Season,
   type UserProfile,
 } from '@khatma/shared';
+import { gamesForCloud, webUrl } from './cloudMerge.js';
 
 let appInstance: FirebaseApp | null = null;
 let dbInstance: Firestore | null = null;
 
 export function ensureFirebase(config?: FirebaseWebConfig): Firestore | null {
   if (!config?.apiKey || !config.projectId || !config.appId) return null;
+  if (appInstance && appInstance.options.apiKey !== config.apiKey) {
+    void deleteApp(appInstance);
+    appInstance = null;
+  }
   if (!appInstance) {
     const existing = getApps().find((a) => a.name === 'khatma-sync');
     appInstance = existing ?? initializeApp(config, 'khatma-sync');
@@ -41,32 +41,22 @@ export function ensureFirebase(config?: FirebaseWebConfig): Firestore | null {
   return dbInstance;
 }
 
-export async function signInFirebase(
-  config: FirebaseWebConfig,
-  mode: 'google' | 'anonymous'
-): Promise<User | null> {
+/** Google sign-in is not offered: Firebase refuses it from any page that is not http(s), such as questa-app:// */
+export async function signInFirebase(config: FirebaseWebConfig): Promise<User | null> {
   ensureFirebase(config);
   if (!appInstance) return null;
-  const auth = getAuth(appInstance);
-  if (mode === 'google') {
-    const res = await signInWithPopup(auth, new GoogleAuthProvider());
-    return res.user;
-  }
-  const res = await signInAnonymously(auth);
+  const res = await signInAnonymously(getAuth(appInstance));
   return res.user;
 }
 
-export async function signOutFirebase(config: FirebaseWebConfig): Promise<void> {
-  ensureFirebase(config);
-  if (!appInstance) return;
-  await signOut(getAuth(appInstance));
-}
-
-export function getCurrentFirebaseUser(config?: FirebaseWebConfig): User | null {
+export async function getCurrentFirebaseUser(config?: FirebaseWebConfig): Promise<User | null> {
   if (!config) return null;
   ensureFirebase(config);
   if (!appInstance) return null;
-  return getAuth(appInstance).currentUser;
+  const auth = getAuth(appInstance);
+  // The saved session is read from disk after start; without waiting it always looks signed out
+  await auth.authStateReady();
+  return auth.currentUser;
 }
 
 function toTimestamp(iso?: string): Timestamp {
@@ -108,8 +98,8 @@ export async function pushToFirestore(
     uid,
     username: (profile.username || 'player').slice(0, 32),
     displayName: (profile.displayName || 'Player').slice(0, 64),
-    avatarUrl: (profile.avatarUrl || '').slice(0, 512),
-    bannerUrl: (profile.bannerUrl || '').slice(0, 512),
+    avatarUrl: webUrl(profile.avatarUrl),
+    bannerUrl: webUrl(profile.bannerUrl),
     bio: (profile.bio || '').slice(0, 300),
     themeAccent: (profile.themeAccent || '#22d3ee').slice(0, 32),
     steamId: (profile.steamId || '').slice(0, 17),
@@ -128,14 +118,18 @@ export async function pushToFirestore(
       totalPlaytimeMinutes: totalMinutes,
       currentStreak: profile.stats.streakDays,
     },
-    updatedAt: Timestamp.now(),
+    updatedAt: toTimestamp(profile.updatedAt),
   };
 
   await setDoc(doc(db, 'profiles', uid), profileDoc);
 
-  if (/^\d{17}$/.test(profile.steamId)) {
+  const steamIndexRef = /^\d{17}$/.test(profile.steamId) ? doc(db, 'steamIndex', profile.steamId) : null;
+  if (steamIndexRef && !profile.isPublic) {
+    // Every signed-in user can read this index, so a private profile must not be in it
+    if ((await getDoc(steamIndexRef)).data()?.uid === uid) await deleteDoc(steamIndexRef);
+  } else if (steamIndexRef) {
     const nowPlaying = playingGames[0] ?? upNextGames[0];
-    await setDoc(doc(db, 'steamIndex', profile.steamId), {
+    await setDoc(steamIndexRef, {
       uid,
       username: profileDoc.username,
       displayName: profileDoc.displayName,
@@ -143,7 +137,7 @@ export async function pushToFirestore(
       steamId: profile.steamId,
       nowPlayingAppId: nowPlaying?.appId ?? null,
       nowPlayingTitle: nowPlaying?.title.slice(0, 200) ?? null,
-      recentCompletions: completedGames.slice(0, 10).map((g) => ({
+      recentCompletions: gamesForCloud(completedGames).slice(0, 10).map((g) => ({
         appId: g.appId ?? 0,
         title: g.title.slice(0, 200),
         completedAt: toTimestamp(g.completedAt),
@@ -157,8 +151,19 @@ export async function pushToFirestore(
     });
   }
 
+  const queue = collection(db, 'users', uid, 'queue');
+  const cloudGames = gamesForCloud(games);
+  const keep = new Set(cloudGames.map((g) => g.id));
+  const stale = (await getDocs(queue)).docs.filter((d) => !keep.has(d.id));
+  // Firestore takes at most 500 writes at once
+  for (let i = 0; i < stale.length; i += 400) {
+    const removal = writeBatch(db);
+    stale.slice(i, i + 400).forEach((d) => removal.delete(d.ref));
+    await removal.commit();
+  }
+
   const batch = writeBatch(db);
-  for (const g of games.slice(0, 350)) {
+  for (const g of cloudGames) {
     batch.set(doc(db, 'users', uid, 'queue', g.id), {
       id: g.id.slice(0, 128),
       ...(g.appId ? { appId: g.appId } : {}),
@@ -169,8 +174,8 @@ export async function pushToFirestore(
       estimatedHours: Math.min(2000, Math.max(0, g.estimatedHours)),
       rating: g.rating ?? null,
       note: (g.whereLeftOff || g.memoryNote || '').slice(0, 500) || null,
-      coverUrl: (g.coverUrl || '').slice(0, 512),
-      headerUrl: (g.heroUrl || '').slice(0, 512),
+      coverUrl: webUrl(g.coverUrl),
+      headerUrl: webUrl(g.heroUrl),
       seasonId: g.seasonId ?? null,
       tags: (g.tags || []).slice(0, 20).map((t) => t.slice(0, 32)),
       ...(g.completedAt ? { completedAt: toTimestamp(g.completedAt) } : {}),
@@ -199,7 +204,8 @@ export function subscribeTwoWaySync(
   onRemoteUpdate: (update: {
     profile?: Partial<UserProfile>;
     games?: Array<Partial<GameItem> & { id: string }>;
-  }) => void
+  }) => void,
+  onError: (err: unknown) => void
 ): () => void {
   const db = ensureFirebase(config);
   if (!db) return () => {};
@@ -223,7 +229,7 @@ export function subscribeTwoWaySync(
         updatedAt: fromTimestamp(d.updatedAt),
       },
     });
-  });
+  }, onError);
 
   const unsubQueue = onSnapshot(collection(db, 'users', uid, 'queue'), (snap) => {
     if (snap.empty) return;
@@ -248,7 +254,7 @@ export function subscribeTwoWaySync(
       });
     });
     onRemoteUpdate({ games: remoteGames });
-  });
+  }, onError);
 
   return () => {
     unsubProfile();
@@ -265,8 +271,13 @@ export async function matchSteamFriendsWithApp(
   if (!db) return [];
 
   const matched: FriendSummary[] = [];
-  for (const friend of steamFriends.slice(0, 40)) {
-    const snap = await getDoc(doc(db, 'steamIndex', friend.steamid));
+  const found = await Promise.all(
+    steamFriends.map(async (friend) => ({
+      friend,
+      snap: await getDoc(doc(db, 'steamIndex', friend.steamid)),
+    }))
+  );
+  for (const { friend, snap } of found) {
     if (!snap.exists()) continue;
     const d = snap.data();
     const libIds = Array.isArray(d.libraryAppIds) ? (d.libraryAppIds as number[]) : [];

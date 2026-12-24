@@ -23,6 +23,7 @@ import {
   type UserProfile,
 } from '@khatma/shared';
 import { applyThemeToDocument, QUESTA_THEMES } from './lib/themes.js';
+import { mergeRemoteGames, mergeRemoteProfile } from './lib/cloudMerge.js';
 import { errorText } from './lib/errorText.js';
 import { profileFromSteam } from './lib/steamProfile.js';
 import { useDialog } from './lib/useDialog.js';
@@ -351,35 +352,26 @@ export const App: React.FC = () => {
     let cancelled = false;
     let unsub: (() => void) | undefined;
 
-    void loadFirebaseSync().then((fbMod) => {
-      if (cancelled) return;
-      const user = fbMod.getCurrentFirebaseUser(fbCfg);
-      if (!user) return;
+    const start = async () => {
+      const fbMod = await loadFirebaseSync();
+      const user = await fbMod.getCurrentFirebaseUser(fbCfg);
+      if (cancelled || !user) return;
       setFirebaseUserEmail(user.email || user.uid.slice(0, 8));
       unsub = fbMod.subscribeTwoWaySync(fbCfg, user.uid, (remote) => {
         if (remote.profile) {
           setProfile((prev) => {
-            const next = { ...prev, ...remote.profile };
-            void window.khatma?.saveProfile(next);
+            const next = mergeRemoteProfile(prev, remote.profile!);
+            if (next !== prev) window.khatma?.saveProfile(next).catch(showError);
             return next;
           });
         }
-        if (remote.games && remote.games.length > 0) {
-          setGames((prev) => {
-            const map = new Map(prev.map((g) => [g.id, g]));
-            for (const rg of remote.games!) {
-              const existing = map.get(rg.id);
-              if (existing && rg.updatedAt && rg.updatedAt > existing.updatedAt) {
-                map.set(rg.id, { ...existing, ...rg });
-              }
-            }
-            const merged = Array.from(map.values());
-            void window.khatma?.saveGames(merged);
-            return merged;
-          });
+        if (remote.games) {
+          const next = mergeRemoteGames(latestGames.current, remote.games);
+          if (next !== latestGames.current) void persistGames(next);
         }
-      });
-    });
+      }, showError);
+    };
+    start().catch(showError);
 
     return () => {
       cancelled = true;
@@ -1119,11 +1111,11 @@ export const App: React.FC = () => {
                     onFetchBackloggdHtml={(u) =>
                       window.khatma ? window.khatma.fetchBackloggdProfile(u) : Promise.resolve('')
                     }
-                    onSignInFirebase={async (mode) => {
+                    onSignInFirebase={async () => {
                       if (!settings.firebaseConfig) return;
                       try {
                         const fbMod = await loadFirebaseSync();
-                        const user = await fbMod.signInFirebase(settings.firebaseConfig, mode);
+                        const user = await fbMod.signInFirebase(settings.firebaseConfig);
                         if (!user) return;
                         setFirebaseUserEmail(user.email || user.uid.slice(0, 8));
                         await fbMod.pushToFirestore(settings.firebaseConfig, user.uid, profile, games, seasons);

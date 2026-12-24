@@ -412,6 +412,24 @@ export function applyVisibleOrder(
     .map((g, i) => (g.order === i + 1 ? g : { ...g, order: i + 1, updatedAt: nowIso }));
 }
 
+/**
+ * Drag result on a page that shows the whole schedule: the first game becomes the one being played.
+ * Games outside the schedule and games that did not move come back untouched.
+ */
+export function applyScheduleOrder(
+  games: GameItem[],
+  scheduleInNewOrder: GameItem[],
+  nowIso: string = new Date().toISOString()
+): GameItem[] {
+  const position = new Map(scheduleInNewOrder.map((g, i) => [g.id, i]));
+  return applyVisibleOrder(games, scheduleInNewOrder, nowIso).map((g) => {
+    const i = position.get(g.id);
+    if (i === undefined) return g;
+    const status = i === 0 ? 'playing' : i === 1 && g.status === 'side' ? 'side' : 'up_next';
+    return g.status === status ? g : { ...g, status, updatedAt: nowIso };
+  });
+}
+
 export type SwipeTriageDirection = 'right' | 'up' | 'down' | 'left';
 
 /**
