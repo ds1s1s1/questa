@@ -546,13 +546,15 @@ export class KhatmaDatabase {
     this.scheduleFlush();
   }
 
-  getAchievementsCache(appId: number): AchievementItem[] | null {
-    const stmt = this.db.prepare('SELECT data_json FROM achievements_cache WHERE app_id = ?');
+  getAchievementsCache(appId: number, maxAgeMs = Infinity): AchievementItem[] | null {
+    const stmt = this.db.prepare('SELECT data_json, fetched_at FROM achievements_cache WHERE app_id = ?');
     stmt.bind([appId]);
     let found: AchievementItem[] | null = null;
     if (stmt.step()) {
-      const row = stmt.getAsObject() as { data_json: string };
-      found = JSON.parse(row.data_json) as AchievementItem[];
+      const row = stmt.getAsObject() as { data_json: string; fetched_at: string };
+      if (Date.now() - Date.parse(row.fetched_at) <= maxAgeMs) {
+        found = JSON.parse(row.data_json) as AchievementItem[];
+      }
     }
     stmt.free();
     return found;

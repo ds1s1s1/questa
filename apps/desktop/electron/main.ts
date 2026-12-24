@@ -9,12 +9,14 @@ import {
   nativeImage,
   Notification,
   protocol,
+  screen,
   session,
   shell,
   Tray,
 } from 'electron';
 import {
   getRemainingHours,
+  localDateKey,
   type AppSettings,
   type GameItem,
   type PlaySession,
@@ -34,7 +36,6 @@ import {
 import {
   detectSteamInstallPath,
   getScreenshotAllowedRoots,
-  isNonGameSteamTool,
   readSteamHiddenAppIds,
   scanInstalledSteamGames,
   scanLocalSteamScreenshots,
@@ -49,6 +50,7 @@ import {
   fetchSteamStoreDetails,
   resolveSteamInput,
 } from './steamApi.js';
+import { mergeGames, pickNowPlaying } from './gameMerge.js';
 import { SessionTracker } from './sessionTracker.js';
 import { DiscordRpcClient } from './discordRpc.js';
 import { DiskImageCache } from './imageCache.js';
@@ -97,18 +99,52 @@ const discordRpc = new DiscordRpcClient();
 let reminderInterval: NodeJS.Timeout | null = null;
 let lastReminderDate = '';
 let isQuitting = false;
+// The installer's "start with Windows" entry passes --minimized
+let startMinimized = process.argv.includes('--minimized');
 
 function getAssetPath(fileName: string): string {
   return path.join(__dirname, '..', 'assets', fileName);
+}
+
+function tr(ar: string, en: string): string {
+  return db.getSettings().language === 'en' ? en : ar;
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function sendToWindow(channel: string, payload?: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
+
+function missingSteamKeyMessage(): string {
+  return tr('أضف مفتاح Steam Web API من الإعدادات أولًا', 'Add your Steam Web API key in Settings first');
+}
+
+/** Registers an IPC handler that only answers Questa's own page. */
+function handle<Args extends unknown[]>(
+  channel: string,
+  listener: (event: Electron.IpcMainInvokeEvent, ...args: Args) => unknown
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    const origin = process.env.VITE_DEV_SERVER_URL ?? 'questa-app://app/';
+    if (!event.senderFrame?.url.startsWith(origin)) throw new Error('Blocked IPC sender');
+    return listener(event, ...(args as Args));
+  });
 }
 
 function updateTrayAndPresence(): void {
   const games = db.getGames();
   const settings = db.getSettings();
   const isAr = settings.language !== 'en';
-  const nowPlaying =
-    games.find((g) => g.status === 'playing') ??
-    games.filter((g) => g.status === 'up_next').sort((a, b) => a.order - b.order)[0];
+  const nowPlaying = pickNowPlaying(games);
 
   const completedCount = games.filter((g) => g.status === 'completed').length;
 
@@ -122,10 +158,7 @@ function updateTrayAndPresence(): void {
       { label, enabled: false },
       {
         label: isAr ? 'فتح كويستا' : 'Open Questa',
-        click: () => {
-          mainWindow?.show();
-          mainWindow?.focus();
-        },
+        click: showMainWindow,
       },
       ...(nowPlaying?.appId
         ? [
@@ -141,9 +174,8 @@ function updateTrayAndPresence(): void {
       {
         label: isAr ? 'ملاحظة سريعة (وين وقفت؟)' : 'Quick Note (Where I Left Off)',
         click: () => {
-          mainWindow?.show();
-          mainWindow?.focus();
-          mainWindow?.webContents.send('ui:focusQuickNote');
+          showMainWindow();
+          sendToWindow('ui:focusQuickNote');
         },
       },
       { type: 'separator' },
@@ -181,10 +213,7 @@ function setupTray(): void {
     : nativeImage.createEmpty();
 
   tray = new Tray(img);
-  tray.on('double-click', () => {
-    mainWindow?.show();
-    mainWindow?.focus();
-  });
+  tray.on('double-click', showMainWindow);
   updateTrayAndPresence();
 }
 
@@ -196,17 +225,18 @@ function setupPlayReminderLoop(): void {
 
     const now = new Date();
     const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const today = now.toISOString().slice(0, 10);
+    const today = now.toDateString();
     if (hhmm === settings.playReminderTime && lastReminderDate !== today) {
       lastReminderDate = today;
-      const games = db.getGames();
-      const first =
-        games.find((g) => g.status === 'playing') ??
-        games.filter((g) => g.status === 'up_next').sort((a, b) => a.order - b.order)[0];
+      const first = pickNowPlaying(db.getGames());
       if (first) {
+        const hours = getRemainingHours(first, settings.defaultCompletionStyle);
         new Notification({
-          title: 'موعد التختيم اليومي — كويستا',
-          body: `جاهز تكمل #1 ${first.title}؟ متبقي ${getRemainingHours(first)} ساعة للتختيم!`,
+          title: tr('موعد التختيم اليومي — كويستا', 'Time to play — Questa'),
+          body: tr(
+            `جاهز تكمل ${first.title}؟ متبقي ${hours} ساعة للتختيم!`,
+            `Ready for more ${first.title}? ${hours}h left to finish it.`
+          ),
         }).show();
       }
     }
@@ -227,6 +257,14 @@ function registerSecurityHeaders(): void {
       },
     });
   });
+
+  // The app only needs to copy certificate images. Everything else (camera, location, ...) is refused.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) =>
+    callback(permission === 'clipboard-sanitized-write')
+  );
+  session.defaultSession.setPermissionCheckHandler(
+    (_wc, permission) => permission === 'clipboard-sanitized-write'
+  );
 }
 
 function createWindow(): void {
@@ -235,11 +273,15 @@ function createWindow(): void {
   const iconPath = fs.existsSync(icoPath) ? icoPath : pngPath;
   Menu.setApplicationMenu(null);
 
+  // On a small or heavily scaled screen the fixed minimum size would not fit the desktop
+  const { width: screenWidth, height: screenHeight } = screen.getPrimaryDisplay().workAreaSize;
+
   mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 880,
-    minWidth: 1024,
-    minHeight: 680,
+    width: Math.min(1400, screenWidth),
+    height: Math.min(880, screenHeight),
+    minWidth: Math.min(1024, screenWidth),
+    minHeight: Math.min(680, screenHeight),
+    show: !startMinimized,
     transparent: false,
     backgroundColor: '#090a0e',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
@@ -259,6 +301,8 @@ function createWindow(): void {
       webviewTag: false,
     },
   });
+
+  startMinimized = false;
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
@@ -309,57 +353,30 @@ function getCombinedHiddenSet(settings: AppSettings): Set<number> {
   return hidden;
 }
 
-function mergeGamesIntoDb(incoming: GameItem[], markInstalled: boolean, settings: AppSettings): GameItem[] {
-  const hiddenSet = getCombinedHiddenSet(settings);
-  const excludeDemos = settings.excludeDemosAndTools ?? true;
-  const existing = db.getGames().filter(
-    (g) =>
-      !g.appId ||
-      (!hiddenSet.has(g.appId) && !isNonGameSteamTool(g.appId, g.title, excludeDemos))
+function mergeGamesIntoDb(incoming: GameItem[], source: 'local' | 'api', settings: AppSettings): GameItem[] {
+  db.replaceAllGames(
+    mergeGames(db.getGames(), incoming, {
+      source,
+      hiddenAppIds: getCombinedHiddenSet(settings),
+      excludeDemos: settings.excludeDemosAndTools ?? true,
+      getStoreDetails: (appId) => db.getStoreCache(appId),
+    })
   );
-  const byId = new Map(existing.map((g) => [g.id, g]));
-  let maxOrder = existing.reduce((m, g) => Math.max(m, g.order), 0);
-
-  for (const item of incoming) {
-    if (item.appId && (hiddenSet.has(item.appId) || isNonGameSteamTool(item.appId, item.title, excludeDemos))) {
-      continue;
-    }
-    const cachedStore = item.appId ? db.getStoreCache(item.appId) : null;
-    const prev = byId.get(item.id);
-    if (prev) {
-      byId.set(item.id, {
-        ...prev,
-        isInstalled: markInstalled ? true : prev.isInstalled,
-        installDir: item.installDir ?? prev.installDir,
-        executableName: item.executableName ?? prev.executableName,
-        sizeOnDiskBytes: item.sizeOnDiskBytes || prev.sizeOnDiskBytes,
-        playtimeMinutes: Math.max(prev.playtimeMinutes, item.playtimeMinutes),
-        genres: cachedStore?.genres ?? prev.genres,
-        tags: cachedStore?.tags ?? prev.tags,
-        heroUrl: cachedStore?.heroUrl ?? prev.heroUrl,
-        updatedAt: new Date().toISOString(),
-      });
-    } else {
-      maxOrder += 1;
-      byId.set(item.id, {
-        ...item,
-        inSchedule: item.inSchedule ?? false,
-        order: maxOrder,
-        genres: cachedStore?.genres ?? item.genres,
-        tags: cachedStore?.tags ?? item.tags,
-        heroUrl: cachedStore?.heroUrl ?? item.heroUrl,
-      });
-    }
-  }
-
-  const merged = Array.from(byId.values());
-  db.replaceAllGames(merged);
   updateTrayAndPresence();
   return db.getGames();
 }
 
+/** Changes one game on top of the current data, so edits made meanwhile are kept. */
+function patchGame(match: (g: GameItem) => boolean, patch: (g: GameItem) => Partial<GameItem>): GameItem | null {
+  const game = db.getGames().find(match);
+  if (!game) return null;
+  const next: GameItem = { ...game, ...patch(game), updatedAt: new Date().toISOString() };
+  db.upsertGames([next]);
+  return next;
+}
+
 function registerIpcHandlers(): void {
-  ipcMain.handle('app:getState', () => ({
+  handle('app:getState', () => ({
     games: db.getGames(),
     seasons: db.getSeasons(),
     sessions: db.getSessions(),
@@ -369,8 +386,8 @@ function registerIpcHandlers(): void {
     friendsCache: db.getFriendsCache(),
   }));
 
-  ipcMain.handle('games:saveAll', (_e, games: GameItem[]) => {
-    if (!Array.isArray(games) || games.length > 5000) {
+  handle('games:saveAll', (_e, games: GameItem[]) => {
+    if (!Array.isArray(games) || games.length > 100_000) {
       throw new Error('Invalid games payload');
     }
     db.replaceAllGames(games);
@@ -378,7 +395,7 @@ function registerIpcHandlers(): void {
     return db.getGames();
   });
 
-  ipcMain.handle('games:delete', (_e, id: string) => {
+  handle('games:delete', (_e, id: string) => {
     if (typeof id !== 'string' || !id.trim() || id.length > 128) {
       throw new Error('Invalid game id');
     }
@@ -386,7 +403,7 @@ function registerIpcHandlers(): void {
     updateTrayAndPresence();
   });
 
-  ipcMain.handle('seasons:save', (_e, season: Season) => {
+  handle('seasons:save', (_e, season: Season) => {
     if (
       !season ||
       typeof season !== 'object' ||
@@ -401,7 +418,7 @@ function registerIpcHandlers(): void {
     return db.getSeasons();
   });
 
-  ipcMain.handle('seasons:delete', (_e, id: string) => {
+  handle('seasons:delete', (_e, id: string) => {
     if (typeof id !== 'string' || !id.trim() || id.length > 128) {
       throw new Error('Invalid season id');
     }
@@ -409,7 +426,7 @@ function registerIpcHandlers(): void {
     return db.getSeasons();
   });
 
-  ipcMain.handle('sessions:add', (_e, playSession: PlaySession) => {
+  handle('sessions:add', (_e, playSession: PlaySession) => {
     if (
       !playSession ||
       typeof playSession !== 'object' ||
@@ -425,14 +442,14 @@ function registerIpcHandlers(): void {
     return db.getSessions();
   });
 
-  ipcMain.handle('profile:save', (_e, profile: UserProfile) => {
+  handle('profile:save', (_e, profile: UserProfile) => {
     if (!profile || typeof profile !== 'object' || typeof profile.username !== 'string') {
       throw new Error('Invalid profile payload');
     }
     return db.saveProfile(profile);
   });
 
-  ipcMain.handle('settings:save', (_e, nextSettings: AppSettings) => {
+  handle('settings:save', (_e, nextSettings: AppSettings) => {
     if (!nextSettings || typeof nextSettings !== 'object') {
       throw new Error('Invalid settings payload');
     }
@@ -443,14 +460,14 @@ function registerIpcHandlers(): void {
     return saved;
   });
 
-  ipcMain.handle(
+  handle(
     'secrets:save',
     (_e, update: { steamApiKey?: string; steamGridDbKey?: string }) => {
       return secrets.setSecrets(update);
     }
   );
 
-  ipcMain.handle('steam:detectPath', async () => {
+  handle('steam:detectPath', async () => {
     const found = await detectSteamInstallPath();
     if (found) {
       const s = db.getSettings();
@@ -459,10 +476,10 @@ function registerIpcHandlers(): void {
     return found;
   });
 
-  ipcMain.handle('steam:browsePath', async () => {
+  handle('steam:browsePath', async () => {
     if (!mainWindow) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'اختر مجلد تثبيت Steam',
+      title: tr('اختر مجلد تثبيت Steam', 'Choose your Steam folder'),
       properties: ['openDirectory'],
     });
     if (res.canceled || res.filePaths.length === 0) return null;
@@ -472,7 +489,7 @@ function registerIpcHandlers(): void {
     return selected;
   });
 
-  ipcMain.handle('steam:scanLocal', async () => {
+  handle('steam:scanLocal', async () => {
     let settings = db.getSettings();
     let steamPath = settings.steamPath;
     if (!steamPath) {
@@ -482,7 +499,12 @@ function registerIpcHandlers(): void {
       }
     }
     if (!steamPath) {
-      throw new Error('لم يتم العثور على مجلد Steam تلقائيًا — حدده من الإعدادات');
+      throw new Error(
+        tr(
+          'لم نجد مجلد Steam تلقائيًا. حدّده من الإعدادات.',
+          'Could not find your Steam folder. Choose it in Settings.'
+        )
+      );
     }
 
     const hiddenSet = getCombinedHiddenSet(settings);
@@ -491,7 +513,7 @@ function registerIpcHandlers(): void {
       excludeDemos: settings.excludeDemosAndTools ?? true,
       hiddenAppIds: hiddenSet,
     });
-    const merged = mergeGamesIntoDb(scanned, true, settings);
+    const merged = mergeGamesIntoDb(scanned, 'local', settings);
     return {
       addedCount: Math.max(0, merged.length - prevCount),
       updatedCount: scanned.length,
@@ -499,13 +521,11 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('steam:syncApi', async () => {
+  handle('steam:syncApi', async () => {
     const settings = db.getSettings();
     const steamId = validateSteamId(settings.steamId);
     const apiKey = secrets.getSteamApiKey();
-    if (!apiKey) {
-      throw new Error('أضف Steam Web API Key في الإعدادات أولاً');
-    }
+    if (!apiKey) throw new Error(missingSteamKeyMessage());
 
     const hiddenSet = getCombinedHiddenSet(settings);
     const prevCount = db.getGames().length;
@@ -513,7 +533,7 @@ function registerIpcHandlers(): void {
       excludeDemos: settings.excludeDemosAndTools ?? true,
       hiddenAppIds: hiddenSet,
     });
-    const merged = mergeGamesIntoDb(apiGames, false, settings);
+    const merged = mergeGamesIntoDb(apiGames, 'api', settings);
 
     // Enrich top 12 uncached games cleanly with rate-limiting
     let enriched = 0;
@@ -523,15 +543,15 @@ function registerIpcHandlers(): void {
       const details = await fetchSteamStoreDetails(g.appId);
       if (details) {
         db.setStoreCache(g.appId, details);
-        g.genres = details.genres;
-        g.tags = details.tags;
-        g.heroUrl = details.heroUrl ?? g.heroUrl;
+        patchGame(
+          (x) => x.id === g.id,
+          (x) => ({ genres: details.genres, tags: details.tags, heroUrl: details.heroUrl ?? x.heroUrl })
+        );
       }
       enriched++;
       await new Promise((r) => setTimeout(r, 350));
     }
 
-    db.replaceAllGames(merged);
     updateTrayAndPresence();
     return {
       addedCount: Math.max(0, merged.length - prevCount),
@@ -540,29 +560,35 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('steam:achievements', async (_e, appId: number) => {
+  handle('steam:achievements', async (_e, appId: number) => {
     const numId = Number(appId);
     if (!Number.isInteger(numId) || numId <= 0) throw new Error('Invalid AppID');
-    const cached = db.getAchievementsCache(numId);
-    if (cached) return cached;
+    const fresh = db.getAchievementsCache(numId, 6 * 60 * 60 * 1000);
+    if (fresh) return fresh;
 
+    const stale = db.getAchievementsCache(numId) ?? [];
     const settings = db.getSettings();
     const apiKey = secrets.getSteamApiKey();
-    if (!apiKey || !settings.steamId) return [];
+    if (!apiKey || !settings.steamId) return stale;
 
-    const list = await fetchPlayerAchievements(settings.steamId, numId, apiKey);
-    db.setAchievementsCache(numId, list);
-    return list;
+    try {
+      const list = await fetchPlayerAchievements(settings.steamId, numId, apiKey);
+      db.setAchievementsCache(numId, list);
+      return list;
+    } catch (err) {
+      if (stale.length > 0) return stale;
+      throw err;
+    }
   });
 
-  ipcMain.handle('steam:friends', async () => {
+  handle('steam:friends', async () => {
     const settings = db.getSettings();
     const apiKey = secrets.getSteamApiKey();
     if (!apiKey || !settings.steamId) return [];
     return fetchSteamFriendsList(settings.steamId, apiKey);
   });
 
-  ipcMain.handle('steam:resolveId', async (_e, input: string) => {
+  handle('steam:resolveId', async (_e, input: string) => {
     if (typeof input !== 'string' || input.length > 256) {
       throw new Error('Invalid Steam input');
     }
@@ -570,19 +596,17 @@ function registerIpcHandlers(): void {
     return resolveSteamInput(input, apiKey);
   });
 
-  ipcMain.handle('steam:fetchFullProfile', async () => {
+  handle('steam:fetchFullProfile', async () => {
     const settings = db.getSettings();
     const steamId = validateSteamId(settings.steamId);
     const apiKey = secrets.getSteamApiKey();
-    if (!apiKey) {
-      throw new Error('أضف Steam Web API Key في الإعدادات أولاً');
-    }
+    if (!apiKey) throw new Error(missingSteamKeyMessage());
     const hiddenSet = getCombinedHiddenSet(settings);
     const full = await fetchFullSteamProfile(steamId, apiKey, {
       excludeDemos: settings.excludeDemosAndTools ?? true,
       hiddenAppIds: hiddenSet,
     });
-    const mergedGames = mergeGamesIntoDb(full.ownedGames, false, settings);
+    const mergedGames = mergeGamesIntoDb(full.ownedGames, 'api', settings);
     const prioritized = mergedGames
       .slice()
       .sort((a, b) => Number(Boolean(b.inSchedule)) - Number(Boolean(a.inSchedule)) || a.order - b.order);
@@ -593,16 +617,14 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('steam:fetchProfileById', async (_e, targetSteamId: string) => {
+  handle('steam:fetchProfileById', async (_e, targetSteamId: string) => {
     const validId = validateSteamId(targetSteamId);
     const apiKey = secrets.getSteamApiKey();
-    if (!apiKey) {
-      throw new Error('أضف Steam Web API Key في الإعدادات أولاً');
-    }
+    if (!apiKey) throw new Error(missingSteamKeyMessage());
     return fetchFullSteamProfile(validId, apiKey);
   });
 
-  ipcMain.handle('steam:launch', async (_e, appId: number) => {
+  handle('steam:launch', async (_e, appId: number) => {
     const numId = Number(appId);
     if (!Number.isInteger(numId) || numId <= 0 || numId > 999_999_999) {
       throw new Error('Invalid Steam AppID');
@@ -611,13 +633,13 @@ function registerIpcHandlers(): void {
     await shell.openExternal(safeUrl);
   });
 
-  ipcMain.handle('metadata:hydrateGames', () => {
+  handle('metadata:hydrateGames', () => {
     const games = db.getGames();
     hydrator.enqueue(games.slice(0, 120), false);
     return { queued: games.length };
   });
 
-  ipcMain.handle('metadata:refreshHltb', async (_e, gameId: string) => {
+  handle('metadata:refreshHltb', async (_e, gameId: string) => {
     if (typeof gameId !== 'string' || !gameId.trim() || gameId.length > 128) {
       throw new Error('Invalid gameId');
     }
@@ -627,7 +649,7 @@ function registerIpcHandlers(): void {
     return db.getGames().find((g) => g.id === gameId) ?? null;
   });
 
-  ipcMain.handle(
+  handle(
     'window:setThemeOverlay',
     (_e, payload: { color: string; symbolColor: string }) => {
       if (
@@ -650,16 +672,16 @@ function registerIpcHandlers(): void {
     }
   );
 
-  ipcMain.handle('imageCache:stats', () => imageCache.getStats());
-  ipcMain.handle('imageCache:clear', () => {
+  handle('imageCache:stats', () => imageCache.getStats());
+  handle('imageCache:clear', () => {
     imageCache.clear();
     return imageCache.getStats();
   });
 
-  ipcMain.handle('files:pickAvatarDataUrl', async () => {
+  handle('files:pickAvatarDataUrl', async () => {
     if (!mainWindow) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'اختر صورة أفاتار لحسابك في كويستا',
+      title: tr('اختر صورة أفاتار لحسابك في كويستا', 'Choose an avatar image'),
       filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
       properties: ['openFile'],
     });
@@ -667,7 +689,9 @@ function registerIpcHandlers(): void {
     const filePath = res.filePaths[0];
     const stat = fs.statSync(filePath);
     if (stat.size > 512 * 1024) {
-      throw new Error('حجم الصورة يجب أن يكون أقل من 512 كيلوبايت');
+      throw new Error(
+        tr('حجم الصورة أكبر من 512 كيلوبايت. اختر صورة أصغر.', 'The image is larger than 512 KB. Choose a smaller one.')
+      );
     }
     const ext = path.extname(filePath).toLowerCase();
     const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
@@ -675,10 +699,10 @@ function registerIpcHandlers(): void {
     return `data:${mime};base64,${b64}`;
   });
 
-  ipcMain.handle('files:pickProfileMedia', async () => {
+  handle('files:pickProfileMedia', async () => {
     if (!mainWindow) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'اختر صورة أو GIF أو فيديو لخلفية أو بانر البروفايل',
+      title: tr('اختر صورة أو GIF أو فيديو للبروفايل', 'Choose an image, GIF or video for your profile'),
       filters: [
         { name: 'Profile Media', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm'] },
       ],
@@ -688,12 +712,14 @@ function registerIpcHandlers(): void {
     const filePath = res.filePaths[0];
     const stat = fs.statSync(filePath);
     if (stat.size > 25 * 1024 * 1024) {
-      throw new Error('حجم الملف يجب أن يكون أقل من 25 ميجابايت');
+      throw new Error(
+        tr('حجم الملف أكبر من 25 ميجابايت. اختر ملفًا أصغر.', 'The file is larger than 25 MB. Choose a smaller one.')
+      );
     }
     const ext = path.extname(filePath).toLowerCase();
     const allowedExt = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm']);
     if (!allowedExt.has(ext)) {
-      throw new Error('صيغة الملف غير مدعومة');
+      throw new Error(tr('صيغة الملف غير مدعومة', 'This file type is not supported'));
     }
     const mediaDir = path.join(app.getPath('userData'), 'profile-media');
     fs.mkdirSync(mediaDir, { recursive: true });
@@ -706,49 +732,43 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('steam:screenshots', (_e, appId?: number) => {
+  handle('steam:screenshots', (_e, appId?: number) => {
     const steamPath = db.getSettings().steamPath;
     if (!steamPath) return [];
     return scanLocalSteamScreenshots(steamPath, appId);
   });
 
-  ipcMain.handle('steam:sgdbCover', async (_e, appId: number) => {
+  handle('steam:sgdbCover', async (_e, appId: number) => {
     const key = secrets.getSteamGridDbKey();
-    if (!key) throw new Error('أضف SteamGridDB API Key في الإعدادات أولاً');
+    if (!key) {
+      throw new Error(tr('أضف مفتاح SteamGridDB من الإعدادات أولًا', 'Add your SteamGridDB key in Settings first'));
+    }
     const numId = Number(appId);
+    if (!Number.isInteger(numId) || numId <= 0) throw new Error('Invalid AppID');
     const result = await fetchSteamGridDbCover(numId, key);
     if (!result) return null;
 
-    const games = db.getGames();
-    const updated = games.map((g) =>
-      g.appId === numId
-        ? {
-            ...g,
-            coverUrl: result.coverUrl ?? g.coverUrl,
-            heroUrl: result.heroUrl ?? g.heroUrl,
-            updatedAt: new Date().toISOString(),
-          }
-        : g
+    return patchGame(
+      (g) => g.appId === numId,
+      (g) => ({ coverUrl: result.coverUrl ?? g.coverUrl, heroUrl: result.heroUrl ?? g.heroUrl })
     );
-    db.replaceAllGames(updated);
-    return updated.find((g) => g.appId === numId) ?? null;
   });
 
-  ipcMain.handle('backloggd:fetchProfileHtml', async (_e, username: string) => {
+  handle('backloggd:fetchProfileHtml', async (_e, username: string) => {
     const clean = validateUsername(username);
     return fetchBackloggdProfileHtml(clean);
   });
 
-  ipcMain.handle('shell:openExternal', async (_e, rawUrl: string) => {
+  handle('shell:openExternal', async (_e, rawUrl: string) => {
     const safeUrl = validateExternalUrl(rawUrl);
     await shell.openExternal(safeUrl);
   });
 
-  ipcMain.handle('files:exportIcs', async (_e, icsContent: string) => {
+  handle('files:exportIcs', async (_e, icsContent: string) => {
     if (!mainWindow) return false;
     const res = await dialog.showSaveDialog(mainWindow, {
-      title: 'حفظ جدول التختيم (.ics)',
-      defaultPath: 'khatma-schedule.ics',
+      title: tr('حفظ جدول التختيم (.ics)', 'Save the schedule (.ics)'),
+      defaultPath: 'questa-schedule.ics',
       filters: [{ name: 'Calendar File', extensions: ['ics'] }],
     });
     if (res.canceled || !res.filePath) return false;
@@ -756,12 +776,12 @@ function registerIpcHandlers(): void {
     return true;
   });
 
-  ipcMain.handle('backup:export', async (_e, passphrase: string) => {
+  handle('backup:export', async (_e, passphrase: string) => {
     if (!mainWindow) return false;
     const res = await dialog.showSaveDialog(mainWindow, {
-      title: 'حفظ نسخة احتياطية مشفرة',
-      defaultPath: `khatma-backup-${new Date().toISOString().slice(0, 10)}.khatma`,
-      filters: [{ name: 'Khatma Encrypted Backup', extensions: ['khatma'] }],
+      title: tr('حفظ نسخة احتياطية مشفرة', 'Save an encrypted backup'),
+      defaultPath: `questa-backup-${localDateKey(new Date())}.khatma`,
+      filters: [{ name: 'Questa Encrypted Backup', extensions: ['khatma'] }],
     });
     if (res.canceled || !res.filePath) return false;
     const encrypted = encryptBackup(db.exportPayload(), passphrase);
@@ -769,11 +789,11 @@ function registerIpcHandlers(): void {
     return true;
   });
 
-  ipcMain.handle('backup:import', async (_e, passphrase: string) => {
+  handle('backup:import', async (_e, passphrase: string) => {
     if (!mainWindow) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'استعادة نسخة احتياطية مشفرة',
-      filters: [{ name: 'Khatma Encrypted Backup', extensions: ['khatma', 'json'] }],
+      title: tr('استعادة نسخة احتياطية مشفرة', 'Restore an encrypted backup'),
+      filters: [{ name: 'Questa Encrypted Backup', extensions: ['khatma', 'json'] }],
       properties: ['openFile'],
     });
     if (res.canceled || res.filePaths.length === 0) return null;
@@ -785,7 +805,15 @@ function registerIpcHandlers(): void {
   });
 }
 
+// Two running copies would overwrite each other's questa.db, so a second start only shows the first one
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) app.quit();
+app.on('second-instance', () => {
+  if (db) showMainWindow();
+});
+
 app.whenReady().then(async () => {
+  if (!isFirstInstance) return;
   try {
     const userDataDir = app.getPath('userData');
     db = new KhatmaDatabase(userDataDir);
@@ -798,7 +826,7 @@ app.whenReady().then(async () => {
       if (idx === -1) return;
       const merged: GameItem = { ...current[idx], ...patch };
       db.upsertGames([merged]);
-      mainWindow?.webContents.send('metadata:updated', merged);
+      sendToWindow('metadata:updated', merged);
     });
 
     // Auto-scan local Steam on first launch when DB is empty
@@ -912,17 +940,12 @@ app.whenReady().then(async () => {
       () => db.getSettings().lateNightGuardMinutes,
       (finishedSession) => {
         db.insertSession(finishedSession);
-        const games = db.getGames();
-        const updated = games.map((g) =>
-          g.id === finishedSession.gameId
-            ? {
-                ...g,
-                playtimeMinutes: g.playtimeMinutes + finishedSession.durationMinutes,
-                updatedAt: new Date().toISOString(),
-              }
-            : g
+        const updated = patchGame(
+          (g) => g.id === finishedSession.gameId,
+          (g) => ({ playtimeMinutes: (g.playtimeMinutes || 0) + finishedSession.durationMinutes })
         );
-        db.replaceAllGames(updated);
+        // Without this the window keeps the old play time and writes it back on its next save
+        if (updated) sendToWindow('metadata:updated', updated);
         const settings = db.getSettings();
         const apiKey = secrets.getSteamApiKey();
         if (finishedSession.appId && apiKey && settings.steamId) {
@@ -931,17 +954,20 @@ app.whenReady().then(async () => {
             .catch(() => {});
         }
         updateTrayAndPresence();
-        mainWindow?.webContents.send('session:ended', finishedSession);
+        sendToWindow('session:ended', finishedSession);
       },
       (game, minutesPlayed) => {
-        if (Notification.isSupported()) {
+        if (!Notification.isSupported()) return;
+        const hours = Number((minutesPlayed / 60).toFixed(1));
         new Notification({
-          title: 'تنبيه جلسة طويلة — كويستا',
-          body: `تلعب ${game.title} من ${Math.round(minutesPlayed / 60)} ساعات — خذ استراحة قصيرة!`,
+          title: tr('تنبيه جلسة طويلة — كويستا', 'Long session — Questa'),
+          body: tr(
+            `مدة لعبك لـ ${game.title} حتى الآن: ${hours} ساعة. خذ استراحة قصيرة!`,
+            `You have been playing ${game.title} for ${hours}h. Take a short break!`
+          ),
         }).show();
       }
-    }
-  );
+    );
   if (db.getSettings().autoTrackSessions) tracker.start();
 
   createWindow();
@@ -972,11 +998,9 @@ app.on('before-quit', () => {
   tracker?.stop();
   discordRpc.disconnect();
   if (reminderInterval) clearInterval(reminderInterval);
-  db?.close();
 });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && isQuitting) {
-    app.quit();
-  }
-});
+// After the windows are gone, so nothing asks a closed database for data
+app.on('will-quit', () => db?.close());
+
+app.on('window-all-closed', () => app.quit());
