@@ -80,13 +80,14 @@ export async function findPublicUidByUsername(username: string): Promise<string 
 
 export function subscribeUserSync(
   uid: string,
-  onData: (profile: UserProfile | null, games: GameItem[]) => void
+  onData: (profile: UserProfile | null, games: GameItem[] | null) => void,
+  onError: (err: unknown) => void
 ): () => void {
   const firestore = ensureWebDb();
   if (!firestore) return () => {};
 
   let latestProfile: UserProfile | null = null;
-  let latestGames: GameItem[] = [];
+  let latestGames: GameItem[] | null = null;
 
   const unsubP = onSnapshot(doc(firestore, 'profiles', uid), (snap) => {
     if (snap.exists()) {
@@ -115,7 +116,7 @@ export function subscribeUserSync(
       };
     }
     onData(latestProfile, latestGames);
-  });
+  }, onError);
 
   const unsubQ = onSnapshot(collection(firestore, 'users', uid, 'queue'), (snap) => {
     const list: GameItem[] = [];
@@ -137,6 +138,8 @@ export function subscribeUserSync(
         isInstalled: false,
         sizeOnDiskBytes: 0,
         whereLeftOff: d.note ?? '',
+        memoryNote: d.status === 'completed' ? (d.note ?? undefined) : undefined,
+        completedAt: d.completedAt?.toDate?.().toISOString(),
         rating: d.rating ?? undefined,
         source: 'steam_api',
         updatedAt: new Date().toISOString(),
@@ -144,7 +147,7 @@ export function subscribeUserSync(
     });
     latestGames = list.sort((a, b) => a.order - b.order);
     onData(latestProfile, latestGames);
-  });
+  }, onError);
 
   return () => {
     unsubP();
@@ -155,6 +158,7 @@ export function subscribeUserSync(
 export async function updateWebGame(uid: string, game: GameItem): Promise<void> {
   const firestore = ensureWebDb();
   if (!firestore) return;
+  // merge: the desktop app stores fields here that this page does not know
   await setDoc(doc(firestore, 'users', uid, 'queue', game.id), {
     id: game.id,
     ...(game.appId ? { appId: game.appId } : {}),
@@ -167,6 +171,7 @@ export async function updateWebGame(uid: string, game: GameItem): Promise<void> 
     note: (game.whereLeftOff || game.memoryNote || '').slice(0, 500) || null,
     coverUrl: (game.coverUrl || '').slice(0, 512),
     headerUrl: (game.heroUrl || '').slice(0, 512),
+    ...(game.completedAt ? { completedAt: Timestamp.fromDate(new Date(game.completedAt)) } : {}),
     updatedAt: Timestamp.now(),
-  });
+  }, { merge: true });
 }

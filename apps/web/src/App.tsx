@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   closestCenter,
   useSensor,
@@ -10,6 +11,7 @@ import {
 import {
   SortableContext,
   arrayMove,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
@@ -27,6 +29,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import {
+  applyScheduleOrder,
   buildPlayHeatmap,
   calculateSchedule,
   computeProfileStats,
@@ -157,16 +160,16 @@ const SortableWebRow: React.FC<{
             type="button"
             {...attributes}
             {...listeners}
-            className="cursor-grab p-1 text-slate-500 hover:text-white"
-            aria-label="ترتيب"
+            className="cursor-grab touch-none p-1 text-slate-400 hover:text-white"
+            aria-label={`ترتيب ${game.title}`}
           >
             <GripVertical className="h-4 w-4" />
           </button>
         )}
         <span className="w-8 text-center text-xs font-black text-cyan-400 tabular-nums">#{rank}</span>
         <img
-          src={game.coverUrl}
-          alt={game.title}
+          src={game.coverUrl || undefined}
+          alt=""
           className="h-14 w-10 rounded-lg bg-slate-800 object-cover"
         />
         <div>
@@ -192,6 +195,22 @@ const SortableWebRow: React.FC<{
   );
 };
 
+/** The name in an address such as #/@player1 */
+function usernameFromHash(hash: string): string | null {
+  const raw = hash.match(/\/@([^/?#]+)/)?.[1];
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+const watchHash = (onChange: () => void) => {
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
+};
+
 export const App: React.FC = () => {
   const [viewMode, setViewMode] = useState<'public' | 'dashboard'>('public');
   const [layoutMode, setLayoutMode] = useState<'list' | 'grid'>('list');
@@ -199,8 +218,19 @@ export const App: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile>(DEMO_PROFILE);
   const [games, setGames] = useState<GameItem[]>(DEMO_GAMES);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [shownUid, setShownUid] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const username = usernameFromHash(useSyncExternalStore(watchHash, () => window.location.hash));
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const showError = (err: unknown) => {
+    console.error(err);
+    setNotice('صار خطأ في الاتصال بالسحابة. تأكد من الإنترنت وجرّب مرة ثانية.');
+  };
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   useEffect(() => {
     return subscribeAuth((user) => {
@@ -209,37 +239,54 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!isFirebaseWebConfigured) return;
+    let cancelled = false;
     let unsub = () => {};
+    // Signing out or opening another profile must not leave the previous one on the page
+    setProfile(DEMO_PROFILE);
+    setGames(DEMO_GAMES);
+    setShownUid(null);
+    setNotice('');
     const load = async () => {
-      const hash = window.location.hash;
-      const usernameMatch = hash.match(/\/@([a-zA-Z0-9_.-]+)/);
-      if (usernameMatch && isFirebaseWebConfigured) {
-        const publicUid = await findPublicUidByUsername(usernameMatch[1]);
-        if (publicUid) {
-          unsub = subscribeUserSync(publicUid, (p, g) => {
-            if (p) setProfile(p);
-            if (g.length > 0) setGames(g);
-          });
-          return;
-        }
-      }
-      if (authUid && isFirebaseWebConfigured) {
-        unsub = subscribeUserSync(authUid, (p, g) => {
+      const uid = username ? await findPublicUidByUsername(username) : authUid;
+      if (cancelled) return;
+      if (username && !uid) setNotice(`ما لقينا بروفايل عام باسم @${username}. اللي تشوفه تحت مثال.`);
+      if (!uid) return;
+      setShownUid(uid);
+      unsub = subscribeUserSync(
+        uid,
+        (p, g) => {
           if (p) setProfile(p);
-          if (g.length > 0) setGames(g);
-        });
-      }
+          if (g) setGames(g);
+        },
+        showError
+      );
     };
-    void load();
-    return () => unsub();
-  }, [authUid]);
+    load().catch(showError);
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [authUid, username]);
 
   const schedule = useMemo(() => calculateSchedule(games, DEFAULT_BUDGET), [games]);
   const stats = useMemo(() => computeProfileStats(games, []), [games]);
   const heatmap = useMemo(() => buildPlayHeatmap([], games), [games]);
   const completed = useMemo(() => games.filter((g) => g.status === 'completed'), [games]);
 
-  const canEdit = viewMode === 'dashboard' && (!isFirebaseWebConfigured || Boolean(authUid));
+  const canEdit =
+    viewMode === 'dashboard' && (!isFirebaseWebConfigured || (authUid !== null && shownUid === authUid));
+
+  const saveGames = async (next: GameItem[]) => {
+    const changed = next.filter((g) => !games.includes(g));
+    setGames(next);
+    if (!authUid) return;
+    try {
+      await Promise.all(changed.map((g) => updateWebGame(authUid, g)));
+    } catch (err) {
+      showError(err);
+    }
+  };
 
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
@@ -249,18 +296,7 @@ export const App: React.FC = () => {
     const newIdx = activeGames.findIndex((g) => g.id === over.id);
     if (oldIdx === -1 || newIdx === -1) return;
 
-    const moved = arrayMove(activeGames, oldIdx, newIdx).map((g, i) => ({
-      ...g,
-      order: i + 1,
-      status: i === 0 ? ('playing' as const) : ('up_next' as const),
-    }));
-    const otherGames = games.filter((g) => g.status === 'completed' || g.status === 'dropped');
-    const next = [...moved, ...otherGames];
-    setGames(next);
-
-    if (authUid) {
-      for (const g of moved) await updateWebGame(authUid, g);
-    }
+    await saveGames(applyScheduleOrder(games, arrayMove(activeGames, oldIdx, newIdx)));
   };
 
   return (
@@ -305,7 +341,7 @@ export const App: React.FC = () => {
               (authUid ? (
                 <button
                   type="button"
-                  onClick={() => void signOutWeb()}
+                  onClick={() => void signOutWeb().catch(showError)}
                   className="inline-flex items-center gap-1 rounded-xl border border-white/10 px-3 py-1.5 text-xs text-slate-300"
                 >
                   <LogOut className="h-3.5 w-3.5" />
@@ -314,7 +350,12 @@ export const App: React.FC = () => {
               ) : (
                 <button
                   type="button"
-                  onClick={() => void signInWebGoogle()}
+                  onClick={() =>
+                    void signInWebGoogle().catch((err) => {
+                      // Closing the Google window is a choice, not an error
+                      if (!/popup-closed|cancelled-popup/.test(String(err?.code))) showError(err);
+                    })
+                  }
                   className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-slate-950"
                 >
                   <LogIn className="h-3.5 w-3.5" />
@@ -329,6 +370,12 @@ export const App: React.FC = () => {
         {!isFirebaseWebConfigured && (
           <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
             وضع المعاينة التفاعلية مفعّل — أضف متغيرات <code>VITE_FIREBASE_*</code> في <code>apps/web/.env</code> لتفعيل المزامنة الحية مع تطبيق Electron.
+          </div>
+        )}
+
+        {notice && (
+          <div role="status" className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            {notice}
           </div>
         )}
 
@@ -376,11 +423,16 @@ export const App: React.FC = () => {
               )}
               <button
                 type="button"
-                onClick={() => {
-                  const shareUrl = `${window.location.origin}/#/@${profile.username}`;
-                  void navigator.clipboard?.writeText(shareUrl);
-                  setCopiedLink(true);
-                  setTimeout(() => setCopiedLink(false), 2000);
+                onClick={async () => {
+                  const { origin, pathname } = window.location;
+                  const shareUrl = `${origin}${pathname}#/@${encodeURIComponent(profile.username)}`;
+                  try {
+                    await navigator.clipboard.writeText(shareUrl);
+                    setCopiedLink(true);
+                    setTimeout(() => setCopiedLink(false), 2000);
+                  } catch {
+                    setNotice(`انسخ الرابط: ${shareUrl}`);
+                  }
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs font-bold text-white"
               >
@@ -423,8 +475,8 @@ export const App: React.FC = () => {
                 <div key={entry.game.id} className="khatma-glass overflow-hidden rounded-2xl">
                   <div className="relative h-48 bg-slate-900">
                     <img
-                      src={entry.game.coverUrl}
-                      alt={entry.game.title}
+                      src={entry.game.coverUrl || undefined}
+                      alt=""
                       className="h-full w-full object-cover"
                     />
                     <span className="absolute top-2 right-2 rounded-lg bg-slate-950/90 px-2 py-0.5 text-xs font-black text-cyan-300 tabular-nums">
@@ -461,8 +513,7 @@ export const App: React.FC = () => {
                           completedAt: new Date().toISOString(),
                           updatedAt: new Date().toISOString(),
                         };
-                        setGames(games.map((x) => (x.id === g.id ? updated : x)));
-                        if (authUid) await updateWebGame(authUid, updated);
+                        await saveGames(games.map((x) => (x.id === g.id ? updated : x)));
                       }}
                     />
                   ))}
@@ -473,7 +524,7 @@ export const App: React.FC = () => {
         </section>
 
         {/* Hall of Fame + Heatmap */}
-        <section className="grid gap-4 md:grid-cols-2">
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="khatma-glass rounded-3xl p-5">
             <div className="mb-3 flex items-center gap-2">
               <Trophy className="h-5 w-5 text-amber-400" />
