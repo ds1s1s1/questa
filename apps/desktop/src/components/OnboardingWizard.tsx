@@ -166,7 +166,7 @@ export const OnboardingWizard: React.FC<Props> = ({
     : ['Identity', 'Link Steam', 'Avatar & Profile', 'Play Budget'];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/85 p-4 backdrop-blur-md">
+    <div className="fixed inset-0 z-50 flex overflow-y-auto bg-black/85 p-4 backdrop-blur-md">
       <motion.div
         {...dialog}
         dir={isAr ? 'rtl' : 'ltr'}
@@ -174,7 +174,7 @@ export const OnboardingWizard: React.FC<Props> = ({
         initial={{ opacity: 0, scale: 0.96, y: 14 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-        className="khatma-glass w-full max-w-3xl overflow-hidden rounded-3xl"
+        className="khatma-glass m-auto w-full max-w-3xl overflow-hidden rounded-3xl"
       >
         <div className="border-b border-white/[0.08] bg-black/35 px-6 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

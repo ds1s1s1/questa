@@ -169,7 +169,7 @@ export const HallOfFame: React.FC<Props> = ({
             {completed.map((game) => (
               <div
                 key={game.id}
-                className="flex gap-3.5 rounded-2xl border border-white/[0.07] bg-[#0b0d14] p-3.5"
+                className="queue-row-opt flex gap-3.5 rounded-2xl border border-white/[0.07] bg-[#0b0d14] p-3.5"
               >
                 <GameCover
                   appId={game.appId}

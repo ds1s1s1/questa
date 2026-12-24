@@ -473,7 +473,7 @@ export const LibraryView: React.FC<Props> = ({
                         toggleSelect(game.id);
                       }}
                       aria-label={`${isAr ? 'تحديد' : 'Select'} ${game.title}`}
-                      className={`flex h-6 w-6 items-center justify-center rounded-lg border transition-colors ${
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${
                         selected
                           ? 'border-[var(--khatma-accent)] bg-[var(--khatma-accent)] text-[var(--khatma-accent-fg)]'
                           : 'border-white/25 bg-[#090a0e]/85 text-transparent hover:border-white/50'
@@ -602,9 +602,13 @@ export const LibraryView: React.FC<Props> = ({
         </div>
       ) : (
         <div className="rounded-2xl border border-dashed border-white/10 p-10 text-center text-xs text-slate-400">
-          {isAr
-            ? 'لا توجد ألعاب مطابقة لخيارات الفلترة الحالية في مكتبتك.'
-            : 'No games in your library match the current filters.'}
+          {games.length === 0
+            ? isAr
+              ? 'مكتبتك فارغة. اضغط «مسح محلي» أو «مزامنة API» لجلب ألعابك من Steam.'
+              : 'Your library is empty. Use "Scan" or "Sync API" to bring in your Steam games.'
+            : isAr
+              ? 'لا توجد ألعاب مطابقة لخيارات الفلترة الحالية في مكتبتك.'
+              : 'No games in your library match the current filters.'}
         </div>
       )}
 

@@ -898,7 +898,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                 </p>
                 <p className="truncate text-sm font-black text-white" dir="auto">{top.game.title}</p>
                 <p className="text-[11px] text-slate-300 tabular-nums">
-                  {top.progressPercent}% • ~{top.remainingHours}h {isAr ? 'متبقي' : 'left'} •{' '}
+                  {top.progressPercent}% • ~{top.remainingHours}{isAr ? ' س' : 'h'} {isAr ? 'متبقي' : 'left'} •{' '}
                   {formatDisplayDate(top.projectedEndDate, language)}
                 </p>
               </div>
@@ -929,7 +929,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                   <span className="truncate font-bold text-white" dir="auto">{entry.game.title}</span>
                 </div>
                 <span className="shrink-0 text-[11px] text-slate-300 tabular-nums">
-                  ~{getRemainingHours(entry.game, defaultStyle)}h • {formatDisplayDate(entry.projectedEndDate, language)}
+                  ~{getRemainingHours(entry.game, defaultStyle)}{isAr ? ' س' : 'h'} • {formatDisplayDate(entry.projectedEndDate, language)}
                 </span>
               </div>
             ))}
@@ -1667,9 +1667,9 @@ export const ProfileAndFriends: React.FC<Props> = ({
             <div className="grid gap-3 sm:grid-cols-4">
               {[
                 [isAr ? 'مكتبة Steam' : 'Steam Library', `${mirror.ownedGamesCount}`],
-                [isAr ? 'ساعات اللعب' : 'Hours Logged', `${mirror.totalHours} h`],
+                [isAr ? 'ساعات اللعب' : 'Hours Logged', isAr ? `${mirror.totalHours} س` : `${mirror.totalHours} h`],
                 [isAr ? 'الألعاب المختمة' : 'Completed', `${completedGames.length} (${completionPct}%)`],
-                [isAr ? 'السلسلة والرتبة' : 'Streak & XP', `${stats.streakDays}d • ${stats.xp} XP`],
+                [isAr ? 'السلسلة والرتبة' : 'Streak & XP', isAr ? `${stats.streakDays} يوم • ${stats.xp} XP` : `${stats.streakDays}d • ${stats.xp} XP`],
               ].map(([lbl, val]) => (
                 <div key={lbl} className="p-4" style={sidebarStyle}>
                   <p className="text-[11px] text-slate-400">{lbl}</p>
@@ -1880,7 +1880,7 @@ export const ProfileAndFriends: React.FC<Props> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => void handlePullBackloggdProfile()}
-                    className="pressable rounded-xl bg-rose-500 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-400 disabled:opacity-50"
+                    className="pressable rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-50"
                   >
                     {isAr ? 'جلب' : 'Fetch'}
                   </button>

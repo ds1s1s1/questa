@@ -90,6 +90,7 @@ const SliderControl: React.FC<{
     </div>
     <input
       type="range"
+      aria-label={label}
       min={min}
       max={max}
       step={step}
