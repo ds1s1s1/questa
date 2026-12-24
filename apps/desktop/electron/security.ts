@@ -42,6 +42,15 @@ export function validateExternalUrl(rawUrl: string): string {
   return parsed.toString();
 }
 
+/** Any other https link. The caller must show it to the player and ask before opening it. */
+export function validateHttpsLink(rawUrl: string): string {
+  const parsed = URL.canParse(String(rawUrl)) ? new URL(rawUrl) : null;
+  if (parsed?.protocol !== 'https:' || parsed.username || parsed.password || parsed.href.length > 512) {
+    throw new UserFacingError('يفتح كويستا روابط https فقط.', 'Questa only opens https links.');
+  }
+  return parsed.href;
+}
+
 export function validateSteamId(steamId: string): string {
   const clean = (steamId || '').trim();
   if (!/^\d{17}$/.test(clean)) {

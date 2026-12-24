@@ -12,6 +12,7 @@ import { KhatmaDatabase } from '../electron/db.js';
 import {
   resolveDistAssetPath,
   validateExternalUrl,
+  validateHttpsLink,
   validateSafeImagePath,
   validateSteamId,
   validateUsername,
@@ -44,6 +45,22 @@ describe('desktop security validators', () => {
     expect(() => validateExternalUrl('file:///C:/Windows/System32/calc.exe')).toThrow();
     expect(() => validateExternalUrl('steam://run/367520;calc')).toThrow();
     expect(() => validateExternalUrl('https://evil.example.com/phish')).toThrow();
+  });
+
+  it('accepts other links only over https and without a hidden login part', () => {
+    expect(validateHttpsLink('https://www.twitch.tv/someone')).toBe('https://www.twitch.tv/someone');
+    for (const bad of [
+      'http://example.com',
+      'javascript:alert(1)',
+      'file:///C:/Windows/System32/calc.exe',
+      'ms-settings:privacy',
+      'https://store.steampowered.com@evil.example/login',
+      `https://example.com/${'a'.repeat(600)}`,
+      '',
+      undefined as unknown as string,
+    ]) {
+      expect(() => validateHttpsLink(bad), bad).toThrow('https');
+    }
   });
 
   it('prevents path traversal outside Steam screenshot directories', () => {

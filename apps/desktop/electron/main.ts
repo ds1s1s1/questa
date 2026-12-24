@@ -29,6 +29,7 @@ import { decryptBackup, encryptBackup, writeAtomicFile } from './backup.js';
 import {
   resolveDistAssetPath,
   validateExternalUrl,
+  validateHttpsLink,
   validateSafeImagePath,
   validateSteamId,
   validateUsername,
@@ -766,7 +767,23 @@ function registerIpcHandlers(): void {
   });
 
   handle('shell:openExternal', async (_e, rawUrl: string) => {
-    const safeUrl = validateExternalUrl(rawUrl);
+    let safeUrl: string;
+    try {
+      safeUrl = validateExternalUrl(rawUrl);
+    } catch {
+      // Not one of our own links: a social link from a profile or an imported theme
+      safeUrl = validateHttpsLink(rawUrl);
+      if (!mainWindow) return;
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        message: tr('فتح هذا الرابط في المتصفح؟', 'Open this link in your browser?'),
+        detail: safeUrl,
+        buttons: [tr('فتح', 'Open'), tr('إلغاء', 'Cancel')],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (response !== 0) return;
+    }
     await shell.openExternal(safeUrl);
   });
 
