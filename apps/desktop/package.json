@@ -31,7 +31,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "electron": "45.5.0",
+    "electron": "45.8.2",
     "electron-builder": "^26.18.0",
     "firebase": "^13.4.0",
     "lucide-react": "^1.82.0",
@@ -40,12 +40,12 @@
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.8.3",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
   },
   "build": {
     "appId": "com.questa.steamhub",
     "productName": "Questa",
-    "electronVersion": "45.5.0",
+    "electronVersion": "45.8.2",
     "electronDist": "../../node_modules/electron/dist",
     "asar": true,
     "asarUnpack": [
