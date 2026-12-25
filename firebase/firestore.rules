@@ -334,7 +334,8 @@ service cloud.firestore {
 
     // SteamID64 lookup index for signed-in friend/community discovery
     match /steamIndex/{steamId} {
-      allow read: if isAuthenticated();
+      // get, not read: friends are looked up by ID, and nobody may list every linked account.
+      allow get: if isAuthenticated();
       allow create: if isAuthenticated() &&
                        isValidSteamIndex(request.resource.data, steamId);
       allow update: if isAuthenticated() &&
